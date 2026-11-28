@@ -299,6 +299,9 @@ Example `.ap/ap.yaml`:
 version: "v0.1.0"
 test:
   race: true
+  architectures:
+    - amd64
+    - arm64
 presubmits:
   skipIfOnlyChanged:
   - docs/*
@@ -322,6 +325,12 @@ names and commit hashes are rejected on purpose.
 tests under the data race detector (`-race`) by default. This also ensures generated
 presubmit jobs (`ap-test`) run tests under the race detector. Pass `--test.race=false` to
 bypass the race detector for an individual invocation.
+
+`test.architectures` is an optional list of CPU architectures (`amd64`, `arm64`)
+for generated GitHub Actions unit test jobs in `.github/workflows/ci-presubmits.yaml`.
+When omitted, `ap generate` emits a single `ap-test` job on `ubuntu-latest` (`amd64`).
+Configuring `arm64` emits an `ap-test-arm64` job on `ubuntu-24.04-arm` running
+`./dev/ci/presubmits/ap-test` and uploading `artifacts-ap-test-arm64`.
 
 `presubmits.skipIfOnlyChanged` is an optional list of bash case globs
 matched against each repo-relative changed path (`*` also matches `/`).

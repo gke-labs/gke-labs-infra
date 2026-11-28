@@ -34,9 +34,17 @@ type PresubmitConfig struct {
 	SkipIfOnlyChanged []string `json:"skipIfOnlyChanged"`
 }
 
+const (
+	// TestArchitectureAMD64 is the amd64 CPU architecture for unit test jobs.
+	TestArchitectureAMD64 = "amd64"
+	// TestArchitectureARM64 is the arm64 CPU architecture for unit test jobs.
+	TestArchitectureARM64 = "arm64"
+)
+
 // TestConfig represents test configuration in ap.yaml.
 type TestConfig struct {
-	Race bool `json:"race"`
+	Race          bool     `json:"race"`
+	Architectures []string `json:"architectures"`
 }
 
 // APConfig represents the configuration loaded from .ap/ap.yaml.
@@ -79,6 +87,19 @@ func (c *APConfig) Validate() error {
 				return fmt.Errorf("presubmits.skipIfOnlyChanged pattern %q: only letters, digits, and / . _ - * ? ! [ ] are allowed", p)
 			}
 		}
+	}
+
+	seenArchitectures := make(map[string]bool, len(c.Test.Architectures))
+	for _, architecture := range c.Test.Architectures {
+		switch architecture {
+		case TestArchitectureAMD64, TestArchitectureARM64:
+		default:
+			return fmt.Errorf("test.architectures: unknown architecture %q: must be %q or %q", architecture, TestArchitectureAMD64, TestArchitectureARM64)
+		}
+		if seenArchitectures[architecture] {
+			return fmt.Errorf("test.architectures: duplicate architecture %q", architecture)
+		}
+		seenArchitectures[architecture] = true
 	}
 
 	return nil

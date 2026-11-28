@@ -784,3 +784,151 @@ go run github.com/gke-labs/gke-labs-infra/ap@latest e2e .
 		t.Errorf("workflow should not contain ap-e2e-stale:\n%s", workflow)
 	}
 }
+
+func TestGithubActionsWorkflowTestArchitectures(t *testing.T) {
+	generateWorkflow := func(t *testing.T, apYAML string) (string, error) {
+		t.Helper()
+		root := t.TempDir()
+		writeTestHeadersConfig(t, root)
+		if err := fileutils.WriteFileAtomic(t.Context(), filepath.Join(root, "go.mod"), []byte("module example.com/test\n\ngo 1.26\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if apYAML != "" {
+			if err := fileutils.WriteFileAtomic(t.Context(), filepath.Join(root, ".ap", "ap.yaml"), []byte(apYAML), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		presubmitsDir := filepath.Join(root, "dev", "ci", "presubmits")
+		if err := os.MkdirAll(presubmitsDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		for _, script := range []string{"ap-build", "ap-e2e", "ap-lint", "ap-test"} {
+			if err := fileutils.WriteFileAtomic(t.Context(), filepath.Join(presubmitsDir, script), []byte("#!/bin/bash\nexit 0\n"), 0755); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		r, err := sourcetree.Open(t.Context(), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scopes := []*tasks.TaskContext{tasks.NewTaskContext(root, root, r)}
+		if err := runGithubActionsGenerator(t.Context(), r, root, scopes); err != nil {
+			return "", err
+		}
+
+		b, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "ci-presubmits.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b), nil
+	}
+
+	expectedTestJob := func(jobName, runner string) string {
+		return fmt.Sprintf(`  %s:
+    runs-on: %s
+    env:
+      ARTIFACTS: /tmp/artifacts
+    steps:
+      - name: Checkout code
+        uses: %s
+        with:
+          # Presubmit scripts never push; don't leave the token in
+          # .git/config (zizmor: artipacked).
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: %s
+        with:
+          go-version-file: 'go.mod'
+
+      - name: Run %s
+        run: ./dev/ci/presubmits/ap-test
+
+      - name: Upload artifacts
+        if: always()
+        uses: %s
+        with:
+          name: artifacts-%s
+          path: /tmp/artifacts
+          if-no-files-found: ignore`, jobName, runner, actionCheckout, actionSetupGo, jobName, actionUploadArtifact, jobName)
+	}
+
+	// 1. Default (omitted): single amd64 ap-test job on ubuntu-latest.
+	defaultWorkflow, err := generateWorkflow(t, "")
+	if err != nil {
+		t.Fatalf("default workflow generation failed: %v", err)
+	}
+	if !strings.Contains(defaultWorkflow, expectedTestJob("ap-test", runnerAMD64)) {
+		t.Errorf("default workflow missing expected amd64 ap-test job:\n%s", defaultWorkflow)
+	}
+	if strings.Contains(defaultWorkflow, "ap-test-arm64") || strings.Contains(defaultWorkflow, runnerARM64) {
+		t.Errorf("default workflow should not include arm64 job:\n%s", defaultWorkflow)
+	}
+
+	// 2. Single-arch amd64: byte-identical to default.
+	amd64Workflow, err := generateWorkflow(t, "test:\n  architectures:\n    - amd64\n")
+	if err != nil {
+		t.Fatalf("amd64 workflow generation failed: %v", err)
+	}
+	if amd64Workflow != defaultWorkflow {
+		t.Errorf("explicit [amd64] workflow differs from default:\n--- got ---\n%s\n--- want ---\n%s", amd64Workflow, defaultWorkflow)
+	}
+
+	// 3. Single-arch arm64: emits ap-test-arm64 on ubuntu-24.04-arm; no amd64 ap-test; other jobs stay on ubuntu-latest.
+	arm64Workflow, err := generateWorkflow(t, "test:\n  architectures:\n    - arm64\n")
+	if err != nil {
+		t.Fatalf("arm64 workflow generation failed: %v", err)
+	}
+	if !strings.Contains(arm64Workflow, "permissions:\n  contents: read\n") {
+		t.Errorf("arm64 workflow missing least-privilege permissions:\n%s", arm64Workflow)
+	}
+	if !strings.Contains(arm64Workflow, expectedTestJob("ap-test-arm64", runnerARM64)) {
+		t.Errorf("arm64 workflow missing expected ap-test-arm64 job:\n%s", arm64Workflow)
+	}
+	if strings.Contains(arm64Workflow, "  ap-test:\n") {
+		t.Errorf("arm64-only workflow should not emit amd64 ap-test job:\n%s", arm64Workflow)
+	}
+	for _, otherJob := range []string{"ap-build", "ap-e2e", "ap-lint"} {
+		expectedHeader := fmt.Sprintf("  %s:\n    runs-on: %s\n", otherJob, runnerAMD64)
+		if !strings.Contains(arm64Workflow, expectedHeader) {
+			t.Errorf("arm64 workflow should keep %s on %s:\n%s", otherJob, runnerAMD64, arm64Workflow)
+		}
+	}
+
+	// 4. Multi-arch [amd64, arm64]: emits both ap-test and ap-test-arm64; other jobs stay on ubuntu-latest.
+	multiArchWorkflow, err := generateWorkflow(t, "test:\n  architectures:\n    - amd64\n    - arm64\n")
+	if err != nil {
+		t.Fatalf("multi-arch workflow generation failed: %v", err)
+	}
+	if !strings.Contains(multiArchWorkflow, expectedTestJob("ap-test", runnerAMD64)) {
+		t.Errorf("multi-arch workflow missing expected amd64 ap-test job:\n%s", multiArchWorkflow)
+	}
+	if !strings.Contains(multiArchWorkflow, expectedTestJob("ap-test-arm64", runnerARM64)) {
+		t.Errorf("multi-arch workflow missing expected arm64 ap-test-arm64 job:\n%s", multiArchWorkflow)
+	}
+	if strings.Index(multiArchWorkflow, "  ap-test:\n") > strings.Index(multiArchWorkflow, "  ap-test-arm64:\n") {
+		t.Errorf("expected ap-test before ap-test-arm64 in workflow:\n%s", multiArchWorkflow)
+	}
+	for _, otherJob := range []string{"ap-build", "ap-e2e", "ap-lint"} {
+		expectedHeader := fmt.Sprintf("  %s:\n    runs-on: %s\n", otherJob, runnerAMD64)
+		if !strings.Contains(multiArchWorkflow, expectedHeader) {
+			t.Errorf("multi-arch workflow should keep %s on %s:\n%s", otherJob, runnerAMD64, multiArchWorkflow)
+		}
+	}
+
+	// 5. Reversed [arm64, amd64]: deterministic output byte-identical to [amd64, arm64].
+	reversedWorkflow, err := generateWorkflow(t, "test:\n  architectures:\n    - arm64\n    - amd64\n")
+	if err != nil {
+		t.Fatalf("reversed multi-arch workflow generation failed: %v", err)
+	}
+	if reversedWorkflow != multiArchWorkflow {
+		t.Errorf("reversed [arm64, amd64] workflow differs from [amd64, arm64]:\n--- got ---\n%s\n--- want ---\n%s", reversedWorkflow, multiArchWorkflow)
+	}
+
+	// 6. Unknown architecture fails generation.
+	if _, err := generateWorkflow(t, "test:\n  architectures:\n    - ppc64le\n"); err == nil {
+		t.Fatalf("expected error for unknown architecture ppc64le, got nil")
+	}
+}
