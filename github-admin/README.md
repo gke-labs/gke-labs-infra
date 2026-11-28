@@ -163,21 +163,30 @@ directory, in which case every `.yaml`/`.yml` file beneath it is loaded.
 Settings defaults follow GitHub's, not gke-labs convention, so that a file
 describes exactly how a repository differs from a freshly created one.
 
-## Importing an existing repository
+## Exporting and checking drift
 
-`export` reads a repository's live configuration and writes it in the same
-form `repos/` uses, omitting anything that is a default. Use it to bootstrap
-the file for a repository, or to see how a repository has drifted from its
-file (export to a scratch path and diff).
+`export` reads live repository configuration and writes it in the same form
+`repos/` uses, omitting anything that is a default. Omit `--repo` to export all
+public repositories into `repos/`, then run `git status` and
+`git diff github-admin/repos/` to spot untracked repositories and drift:
 
 ```shell
+# Export all public repositories to check for drift or untracked repos
+GITHUB_TOKEN=$(gh auth token) \
+  go run ./github-admin export --owner gke-labs \
+    --output 'github-admin/repos/{org}/{repo}.yaml'
+git status
+git diff github-admin/repos/
+
+# Export a single repository
 GITHUB_TOKEN=$(gh auth token) \
   go run ./github-admin export --owner gke-labs --repo my-repo \
     --output 'github-admin/repos/{org}/{repo}.yaml'
 ```
 
-Live rulesets that exactly match a default are written by name under
+`--output` defaults to `-` (stdout), and `export` skips private repositories by
+default. Live rulesets that exactly match a default are written by name under
 `defaultRulesets`; anything else is written in full under `customRulesets`.
-Exporting overwrites the file, including any comments, so re-add notes
+Exporting overwrites existing files, including any comments, so re-add notes
 afterwards. Organization and enterprise rulesets are skipped, as they are not
 managed here.
