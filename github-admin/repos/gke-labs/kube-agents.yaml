@@ -3,6 +3,7 @@ name: kube-agents
 description: An autonomous agentic harness for Kubernetes. Proactive fleet audits, declarative GitOps remediation, and ChatOps in one place.
 homepage: https://gke-labs.github.io/kube-agents/
 settings:
+  allowAutoMerge: true
   allowMergeCommit: false
   allowRebaseMerge: false
 branchProtection:
@@ -70,6 +71,8 @@ branchProtection:
     allowForcePushes: true
   feat/gke-pod-provisioner:
     allowForcePushes: true
+  feat/kube-proxy:
+    allowForcePushes: true
   feat/platform-agent-provisioner:
     allowForcePushes: true
   main:
@@ -85,9 +88,14 @@ branchProtection:
         - Documentation Checks
         - Validate Conventional Commit PR Title
         - Agent instructions cite assets that exist
+        - Run A2A Module Tests
     requiredPullRequestReviews: {}
     enforceAdmins: true
   mastersingh24-patch-1:
+    requiredStatusChecks: {}
+    requiredPullRequestReviews:
+      requiredApprovingReviewCount: 1
+  merge-queue-dry-run:
     requiredStatusChecks: {}
     requiredPullRequestReviews:
       requiredApprovingReviewCount: 1
@@ -131,6 +139,111 @@ branchProtection:
   release/0.8:
     requiredPullRequestReviews: {}
     enforceAdmins: true
+  release/0.9:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.10:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.11:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.12:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.13:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.14:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.15:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.16:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.17:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.18:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.19:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.20:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.21:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.22:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.23:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.24:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.25:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.26:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.27:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.28:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.29:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.30:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.31:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.32:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.33:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.34:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.35:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.36:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.37:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.38:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.39:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.40:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.41:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.42:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
+  release/0.43:
+    requiredPullRequestReviews: {}
+    enforceAdmins: true
   scion-prototype:
     requiredStatusChecks: {}
     requiredPullRequestReviews:
@@ -139,9 +252,6 @@ branchProtection:
     requiredStatusChecks: {}
     requiredPullRequestReviews:
       requiredApprovingReviewCount: 1
-# This repo requires a pull request but no approving reviews, so it carries
-# a custom copy of require-pr-reviews with requiredApprovingReviewCount: 0
-# (omitted below, as 0 is the zero value). That is an accepted per-repo choice.
 customRulesets:
   - name: Code Quality Copilot review for default branch
     target: branch
@@ -188,6 +298,7 @@ customRulesets:
           - Documentation Checks
           - Validate Conventional Commit PR Title
           - Agent instructions cite assets that exist
+          - Run A2A Module Tests
     bypassActors:
       - actorId: 4830165
         actorType: Integration
@@ -208,6 +319,88 @@ customRulesets:
         bypassMode: always
       - actorId: 15786916
         actorType: User
+        bypassMode: always
+  - name: main-merge-queue
+    target: branch
+    enforcement: active
+    conditions:
+      refName:
+        include:
+          - refs/heads/main
+    rules:
+      deletion: true
+      nonFastForward: true
+      mergeQueue:
+        checkResponseTimeoutMinutes: 360
+        groupingStrategy: ALLGREEN
+        maxEntriesToBuild: 5
+        maxEntriesToMerge: 5
+        mergeMethod: SQUASH
+        minEntriesToMerge: 1
+      pullRequest:
+        requiredReviewThreadResolution: true
+        allowedMergeMethods:
+          - squash
+      requiredStatusChecks:
+        contexts:
+          - actionlint
+          - build
+          - prettier
+          - validate
+          - Run Controller Tests
+          - Run Python Unit Tests
+          - Documentation Checks
+          - Validate Conventional Commit PR Title
+          - Agent instructions cite assets that exist
+          - Run A2A Module Tests
+          - cla/google
+          - Smoke gate
+          - Merge labels
+          - Run k8s-api-proxy Tests
+    bypassActors:
+      - actorId: 5
+        actorType: RepositoryRole
+        bypassMode: always
+  - name: merge-queue-dry-run
+    target: branch
+    enforcement: active
+    conditions:
+      refName:
+        include:
+          - refs/heads/merge-queue-dry-run
+    rules:
+      deletion: true
+      nonFastForward: true
+      mergeQueue:
+        checkResponseTimeoutMinutes: 360
+        groupingStrategy: ALLGREEN
+        maxEntriesToBuild: 5
+        maxEntriesToMerge: 5
+        mergeMethod: SQUASH
+        minEntriesToMerge: 1
+      pullRequest:
+        requiredReviewThreadResolution: true
+        allowedMergeMethods:
+          - squash
+      requiredStatusChecks:
+        contexts:
+          - actionlint
+          - build
+          - prettier
+          - validate
+          - Run Controller Tests
+          - Run Python Unit Tests
+          - Documentation Checks
+          - Validate Conventional Commit PR Title
+          - Agent instructions cite assets that exist
+          - Run A2A Module Tests
+          - cla/google
+          - Smoke gate
+          - Merge labels
+          - Run k8s-api-proxy Tests
+    bypassActors:
+      - actorId: 5
+        actorType: RepositoryRole
         bypassMode: always
   - name: require-pr-reviews
     target: branch
