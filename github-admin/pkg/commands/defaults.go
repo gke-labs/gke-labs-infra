@@ -31,6 +31,10 @@ import (
 // the repository root.
 const DefaultRulesetsDir = "github-admin/rulesets"
 
+// DefaultReposDir is where repository config files live, relative to the
+// repository root.
+const DefaultReposDir = "github-admin/repos"
+
 // LoadDefaultRulesets loads the shared rulesets from dir, keyed by name.
 // Each .yaml/.yml file holds one ruleset whose name must match the file
 // name (without extension). A missing directory yields an empty map.

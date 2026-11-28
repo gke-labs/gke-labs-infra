@@ -40,6 +40,7 @@ func Run(ctx context.Context) error {
 	rootCmd.AddCommand(commands.BuildUpdateRepoCommand())
 	rootCmd.AddCommand(commands.BuildExportCommand())
 	rootCmd.AddCommand(commands.BuildApplyCommand())
+	rootCmd.AddCommand(commands.BuildAddRulesetCommand())
 
 	return rootCmd.ExecuteContext(ctx)
 }

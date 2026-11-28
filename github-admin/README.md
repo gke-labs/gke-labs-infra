@@ -163,6 +163,21 @@ directory, in which case every `.yaml`/`.yml` file beneath it is loaded.
 Settings defaults follow GitHub's, not gke-labs convention, so that a file
 describes exactly how a repository differs from a freshly created one.
 
+## Adding a default ruleset
+
+`add-ruleset` adds a shared ruleset from `rulesets/` to a repository's local
+YAML file under `repos/<owner>/<repo>.yaml`. It creates a minimal config file
+if one does not exist yet, preserves existing fields if it does, and makes no
+changes if the ruleset is already listed.
+
+```shell
+go run ./github-admin add-ruleset --owner gke-labs --repo my-repo \
+  --ruleset require-pr-reviews
+```
+
+`add-ruleset` only edits the local file and does not require `GITHUB_TOKEN`.
+Run `apply` afterwards to push the change to GitHub.
+
 ## Exporting and checking drift
 
 `export` reads live repository configuration and writes it in the same form
