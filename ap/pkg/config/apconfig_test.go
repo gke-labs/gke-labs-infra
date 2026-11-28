@@ -235,3 +235,95 @@ test:
 		t.Errorf("expected Test.Race to be true, got false")
 	}
 }
+
+func TestLoadAPConfig_ValidateTestArchitectures(t *testing.T) {
+	tests := []struct {
+		name          string
+		architectures []string
+		wantErr       bool
+	}{
+		{name: "omitted is valid", architectures: nil, wantErr: false},
+		{name: "empty is valid", architectures: []string{}, wantErr: false},
+		{name: "single amd64 is valid", architectures: []string{TestArchitectureAMD64}, wantErr: false},
+		{name: "single arm64 is valid", architectures: []string{TestArchitectureARM64}, wantErr: false},
+		{name: "multi amd64 and arm64 is valid", architectures: []string{TestArchitectureAMD64, TestArchitectureARM64}, wantErr: false},
+		{name: "multi arm64 and amd64 is valid", architectures: []string{TestArchitectureARM64, TestArchitectureAMD64}, wantErr: false},
+		{name: "unknown architecture riscv64 is invalid", architectures: []string{"riscv64"}, wantErr: true},
+		{name: "unknown architecture x86_64 is invalid", architectures: []string{"x86_64"}, wantErr: true},
+		{name: "empty string architecture is invalid", architectures: []string{""}, wantErr: true},
+		{name: "duplicate amd64 is invalid", architectures: []string{TestArchitectureAMD64, TestArchitectureAMD64}, wantErr: true},
+		{name: "duplicate arm64 is invalid", architectures: []string{TestArchitectureARM64, TestArchitectureARM64}, wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &APConfig{
+				Test: TestConfig{
+					Architectures: tc.architectures,
+				},
+			}
+			err := cfg.Validate()
+			if tc.wantErr && err == nil {
+				t.Fatalf("expected Validate() to fail for architectures %v, got nil", tc.architectures)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("expected Validate() to succeed for architectures %v, got: %v", tc.architectures, err)
+			}
+		})
+	}
+}
+
+func TestLoadAPConfig_TestArchitectures(t *testing.T) {
+	tempDir := t.TempDir()
+	apDir := filepath.Join(tempDir, ".ap")
+	if err := os.MkdirAll(apDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	configFile := filepath.Join(apDir, "ap.yaml")
+	content := `
+version: "!self"
+test:
+  race: true
+  architectures:
+    - amd64
+    - arm64
+`
+	if err := os.WriteFile(configFile, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := LoadAPConfig(tempDir)
+	if err != nil {
+		t.Fatalf("LoadAPConfig failed: %v", err)
+	}
+	if cfg == nil {
+		t.Fatalf("expected non-nil config")
+	}
+	if !cfg.Test.Race {
+		t.Errorf("expected Test.Race to be true, got false")
+	}
+	if len(cfg.Test.Architectures) != 2 || cfg.Test.Architectures[0] != TestArchitectureAMD64 || cfg.Test.Architectures[1] != TestArchitectureARM64 {
+		t.Errorf("expected Test.Architectures [amd64 arm64], got %v", cfg.Test.Architectures)
+	}
+
+	invalidContent := `
+test:
+  architectures:
+    - amd64
+    - riscv64
+`
+	if err := os.WriteFile(configFile, []byte(invalidContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = LoadAPConfig(tempDir)
+	if err == nil {
+		t.Fatalf("expected error for unknown architecture, got nil")
+	}
+	if !strings.Contains(err.Error(), configFile) {
+		t.Errorf("expected error to contain %s, got: %v", configFile, err)
+	}
+	if !strings.Contains(err.Error(), "riscv64") {
+		t.Errorf("expected error to mention unknown architecture riscv64, got: %v", err)
+	}
+}

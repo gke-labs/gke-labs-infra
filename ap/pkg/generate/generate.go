@@ -782,20 +782,51 @@ jobs:
 		return err
 	}
 
-	var scriptNames []string
+	testArchitectures, err := loadTestArchitectures(repoRoot)
+	if err != nil {
+		return err
+	}
+
+	var jobs []workflowJob
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
-		scriptNames = append(scriptNames, entry.Name())
+		scriptName := entry.Name()
+		if scriptName == "ap-test" {
+			for _, architecture := range testArchitectures {
+				job, err := testJobForArchitecture(scriptName, architecture)
+				if err != nil {
+					return err
+				}
+				jobs = append(jobs, job)
+			}
+			continue
+		}
+		jobs = append(jobs, workflowJob{
+			jobName:    scriptName,
+			scriptName: scriptName,
+			runsOn:     runnerAMD64,
+		})
 	}
-	sort.Strings(scriptNames)
+	sort.Slice(jobs, func(i, j int) bool {
+		return jobs[i].jobName < jobs[j].jobName
+	})
 
-	for _, scriptName := range scriptNames {
-		jobName := scriptName
+	seenJobs := make(map[string]bool, len(jobs))
+	for _, job := range jobs {
+		if seenJobs[job.jobName] {
+			return fmt.Errorf("duplicate workflow job %q", job.jobName)
+		}
+		seenJobs[job.jobName] = true
+	}
+
+	for _, job := range jobs {
+		jobName := job.jobName
+		scriptName := job.scriptName
 
 		sb.WriteString(fmt.Sprintf(`  %s:
-    runs-on: ubuntu-latest
+    runs-on: %s
     env:
       ARTIFACTS: /tmp/artifacts
     steps:
@@ -805,7 +836,7 @@ jobs:
           # Presubmit scripts never push; don't leave the token in
           # .git/config (zizmor: artipacked).
           persist-credentials: false
-`, jobName, actionCheckout))
+`, jobName, job.runsOn, actionCheckout))
 
 		if goModExists {
 			sb.WriteString(fmt.Sprintf(`
@@ -908,6 +939,49 @@ func GetApCommand(repoRoot string) (string, error) {
 	}
 
 	return defaultCmd, nil
+}
+
+const (
+	runnerAMD64 = "ubuntu-latest"
+	runnerARM64 = "ubuntu-24.04-arm"
+)
+
+type workflowJob struct {
+	jobName    string
+	scriptName string
+	runsOn     string
+}
+
+func testJobForArchitecture(scriptName, architecture string) (workflowJob, error) {
+	switch architecture {
+	case config.TestArchitectureAMD64:
+		return workflowJob{
+			jobName:    scriptName,
+			scriptName: scriptName,
+			runsOn:     runnerAMD64,
+		}, nil
+	case config.TestArchitectureARM64:
+		return workflowJob{
+			jobName:    scriptName + "-arm64",
+			scriptName: scriptName,
+			runsOn:     runnerARM64,
+		}, nil
+	default:
+		return workflowJob{}, fmt.Errorf("unsupported test architecture %q", architecture)
+	}
+}
+
+// loadTestArchitectures returns test.architectures from .ap/ap.yaml,
+// defaulting to [amd64] when the file or the setting is absent.
+func loadTestArchitectures(repoRoot string) ([]string, error) {
+	cfg, err := config.LoadAPConfig(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	if cfg == nil || len(cfg.Test.Architectures) == 0 {
+		return []string{config.TestArchitectureAMD64}, nil
+	}
+	return cfg.Test.Architectures, nil
 }
 
 // loadPresubmitSkipPatterns returns presubmits.skipIfOnlyChanged from
