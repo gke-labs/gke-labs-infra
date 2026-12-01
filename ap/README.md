@@ -437,7 +437,7 @@ Commands:
 - `ls`: List discovered tasks under the selected subtree
 - `test`: Run tests (supports `--test.race` to run unit tests under the Go data race detector)
 - `e2e`: Run e2e tests
-- `lint`: Run linting tasks: go vet, govulncheck, go mod tidy -diff, and the ap analyzers (`unused` [error], `testcontext` [warn], `replaceEmptyInterfaceWithAny` [warn], `testonlyimports` [error], `droppederrors` [error], `closewriter` [error], `deferinloop` [error])
+- `lint`: Run linting tasks: go vet, govulncheck, go mod tidy -diff, the ap analyzers (`unused` [error], `testcontext` [warn], `replaceEmptyInterfaceWithAny` [warn], `testonlyimports` [error], `droppederrors` [error], `closewriter` [error], `deferinloop` [error]), and repository-local analyzers from `dev/linters/` (if `dev/linters/main.go` exists, built once and run via `go vet -vettool` on every other linted Go module)
 - `build`: Build artifacts. Positional targets can be subtree directories (building all images and build tasks beneath them) or specific image directories (`<parent>/images/<name>` containing a `Dockerfile`, building exactly that image with the repository root as the build context). Multiple targets build the union of specified images and subtrees.
 - `deploy`: Deploy artifacts
 - `generate`: Run generation tasks (runs legacy `dev/tasks/generate-*` scripts, `go generate ./...` in modules that contain `//go:generate` directives, container plugin generate tasks, and built-in presubmit/workflow generators; supports `--verify` to prove generators restore perturbed outputs and verify plugin generate tasks against the checkout, `--audit-generated` to find generated files lacking headers, and `--strict`)
