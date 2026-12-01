@@ -404,6 +404,14 @@ func LintTasks(r *sourcetree.SourceTree, root string) (tasks.Task, error) {
 	if repoRoot == "" {
 		repoRoot = root
 	}
+	repoTree := r.RepoTree()
+	if repoTree == nil {
+		repoTree = r
+	}
+
+	lintersDir := filepath.Join(repoRoot, "dev", "linters")
+	hasLocalLinters := repoTree.FileExists(filepath.Join(lintersDir, "main.go"))
+	var localBinary *localLintersBinary
 
 	modules := r.Under(root).Modules()
 
@@ -437,22 +445,23 @@ func LintTasks(r *sourcetree.SourceTree, root string) (tasks.Task, error) {
 			modGroup.Tasks = append(modGroup.Tasks, &GoTidyTask{Dir: dir})
 		}
 
+		var targetGOOS []string
+		if explicitGOOS := cfg.LintGOOS(); len(explicitGOOS) > 0 {
+			targetGOOS = explicitGOOS
+		} else {
+			targetGOOS, err = determineTargetGOOS(r, dir, cfg.Skip, runtime.GOOS)
+			if err != nil {
+				return nil, fmt.Errorf("determining target GOOS for %s: %w", dir, err)
+			}
+		}
+
 		analyzersTask := &AnalyzersTask{
 			Dir:      dir,
 			RepoRoot: root,
 			Enabled:  make(map[string]codestyle.Mode),
 			Policies: make(map[string]fileset.Policy),
 			Settings: make(map[string]*config.AnalyzerConfig),
-		}
-
-		if explicitGOOS := cfg.LintGOOS(); len(explicitGOOS) > 0 {
-			analyzersTask.GOOS = explicitGOOS
-		} else {
-			targetGOOS, err := determineTargetGOOS(r, dir, cfg.Skip, runtime.GOOS)
-			if err != nil {
-				return nil, fmt.Errorf("determining target GOOS for %s: %w", dir, err)
-			}
-			analyzersTask.GOOS = targetGOOS
+			GOOS:     targetGOOS,
 		}
 
 		for _, reg := range codestyle.Analyzers {
@@ -481,9 +490,40 @@ func LintTasks(r *sourcetree.SourceTree, root string) (tasks.Task, error) {
 			modGroup.Tasks = append(modGroup.Tasks, analyzersTask)
 		}
 
+		if hasLocalLinters && filepath.Clean(dir) != filepath.Clean(lintersDir) {
+			if localBinary == nil {
+				localBinary = &localLintersBinary{}
+			}
+			modGroup.Tasks = append(modGroup.Tasks, &LocalLintersTask{
+				Dir:    dir,
+				GOOS:   targetGOOS,
+				binary: localBinary,
+			})
+		}
+
 		if len(modGroup.Tasks) > 0 {
 			moduleTasks = append(moduleTasks, modGroup)
 		}
+	}
+
+	if localBinary != nil {
+		modulesGroup := &tasks.Group{
+			Name:            "go-lint-modules",
+			Tasks:           moduleTasks,
+			ContinueOnError: true,
+			Parallel:        true,
+		}
+		return &cleanupGroup{
+			Group: &tasks.Group{
+				Name: "go-lints",
+				Tasks: []tasks.Task{
+					&BuildLocalLintersTask{Dir: lintersDir, binary: localBinary},
+					modulesGroup,
+				},
+				ContinueOnError: true,
+			},
+			cleanup: localBinary.cleanup,
+		}, nil
 	}
 
 	return &tasks.Group{

@@ -17,13 +17,17 @@ package cmd
 import (
 	"bytes"
 	"flag"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/codestyle/baseline"
+	"github.com/gke-labs/gke-labs-infra/ap/pkg/sourcetree"
 	"k8s.io/klog/v2"
 )
 
@@ -309,5 +313,169 @@ func TestRunLint_SubtreeOverride(t *testing.T) {
 	}
 	if strings.Contains(subSection, "govulncheck") {
 		t.Errorf("expected sub module not to have govulncheck, got:\n%s", subSection)
+	}
+}
+
+func TestRunLint_LocalLinters(t *testing.T) {
+	// Resolve the local module cache path of golang.org/x/tools before chdir so the
+	// fixture builds offline without hardcoding a module version.
+	toolsModOut, err := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Version}}\t{{.Dir}}", "golang.org/x/tools").Output()
+	if err != nil {
+		t.Fatalf("locating golang.org/x/tools module: %v", err)
+	}
+	parts := strings.Split(strings.TrimSpace(string(toolsModOut)), "\t")
+	if len(parts) != 2 {
+		t.Fatalf("unexpected go list output: %q", string(toolsModOut))
+	}
+	toolsVersion, toolsDir := parts[0], parts[1]
+
+	otherGOOS := "darwin"
+	if runtime.GOOS == "darwin" {
+		otherGOOS = "linux"
+	}
+	otherFile := fmt.Sprintf("other_%s.go", otherGOOS)
+
+	repoRoot := t.TempDir()
+	files := map[string]string{
+		".git/config": "",
+		"go.mod":      "module example.com/fixture\n\ngo 1.27\n",
+		"main.go": `package main
+
+func main() {
+	forbiddenIdent()
+}
+
+func forbiddenIdent() {}
+`,
+		otherFile: "package main\n\nvar _ = forbiddenIdent\n",
+		"dev/linters/go.mod": fmt.Sprintf(
+			"module example.com/fixture/dev/linters\n\ngo 1.27\n\nrequire golang.org/x/tools %s\n\nreplace golang.org/x/tools => %s\n",
+			toolsVersion, toolsDir,
+		),
+		"dev/linters/main.go": `package main
+
+import (
+	"example.com/fixture/dev/linters/forbid"
+	"golang.org/x/tools/go/analysis/unitchecker"
+)
+
+func main() {
+	unitchecker.Main(forbid.Analyzer)
+}
+`,
+		// Includes an identifier named forbiddenIdent so the test also proves
+		// dev/linters is not passed to its own vettool.
+		"dev/linters/forbid/forbid.go": `package forbid
+
+import (
+	"go/ast"
+
+	"golang.org/x/tools/go/analysis"
+)
+
+const forbiddenIdent = "forbiddenIdent"
+
+var Analyzer = &analysis.Analyzer{
+	Name: "forbid",
+	Doc:  "reports references to forbiddenIdent",
+	Run:  run,
+}
+
+func run(pass *analysis.Pass) (any, error) {
+	for _, f := range pass.Files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if ident, ok := n.(*ast.Ident); ok && ident.Name == forbiddenIdent {
+				pass.Reportf(ident.Pos(), "forbidden identifier %s", ident.Name)
+			}
+			return true
+		})
+	}
+	return nil, nil
+}
+`,
+	}
+
+	for rel, content := range files {
+		full := filepath.Join(repoRoot, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tidyCmd := exec.CommandContext(t.Context(), "go", "mod", "tidy")
+	tidyCmd.Dir = filepath.Join(repoRoot, "dev", "linters")
+	tidyCmd.Env = append(os.Environ(), "GOWORK=off")
+	if out, err := tidyCmd.CombinedOutput(); err != nil {
+		t.Fatalf("go mod tidy in fixture dev/linters: %v\n%s", err, out)
+	}
+
+	t.Chdir(repoRoot)
+
+	runLintCaptured := func(dryRun bool) (string, error) {
+		sourcetree.ResetCache()
+		var lintErr error
+		output := captureStdout(t, func() {
+			lintErr = RunLint(t.Context(), LintOptions{
+				RootOptions: &RootOptions{
+					RepoRoot: repoRoot,
+					Dir:      repoRoot,
+					DryRun:   dryRun,
+				},
+			})
+		})
+		return output, lintErr
+	}
+
+	// 1. With the forbidden construct present, ap lint fails with the analyzer diagnostic.
+	output, err := runLintCaptured(false)
+	if err == nil {
+		t.Fatalf("expected ap lint to fail on local analyzer finding; output:\n%s", output)
+	}
+	if !strings.Contains(err.Error(), "forbid check failed") {
+		t.Errorf("expected error to mention 'forbid check failed', got: %v", err)
+	}
+	if !strings.Contains(output, "main.go:4:2: forbidden identifier forbiddenIdent") {
+		t.Errorf("expected output to contain diagnostic location and message, got:\n%s", output)
+	}
+	if strings.Count(output, "main.go:4:2: forbidden identifier forbiddenIdent") != 1 {
+		t.Errorf("expected main.go diagnostic to be deduplicated across GOOS runs, got:\n%s", output)
+	}
+	if !strings.Contains(output, otherFile+":3:9: forbidden identifier forbiddenIdent") {
+		t.Errorf("expected output to contain non-host GOOS diagnostic in %s, got:\n%s", otherFile, output)
+	}
+
+	// 2. With the construct removed, ap lint passes (and dev/linters itself is linted cleanly without self-vetting).
+	cleanMain := "package main\n\nfunc main() {}\n"
+	if err := os.WriteFile(filepath.Join(repoRoot, "main.go"), []byte(cleanMain), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(repoRoot, otherFile)); err != nil {
+		t.Fatal(err)
+	}
+	output, err = runLintCaptured(false)
+	if err != nil {
+		t.Fatalf("expected ap lint to pass after removing construct, got: %v\noutput:\n%s", err, output)
+	}
+
+	// 3. Without dev/linters/, behaviour is unchanged even when the construct is present.
+	if err := os.RemoveAll(filepath.Join(repoRoot, "dev")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoRoot, "main.go"), []byte(files["main.go"]), 0644); err != nil {
+		t.Fatal(err)
+	}
+	dryRunOut, err := runLintCaptured(true)
+	if err != nil {
+		t.Fatalf("expected ap lint --dry-run to succeed without dev/linters, got: %v", err)
+	}
+	if strings.Contains(dryRunOut, "local-linters") {
+		t.Errorf("did not expect local-linters tasks without dev/linters, got:\n%s", dryRunOut)
+	}
+	output, err = runLintCaptured(false)
+	if err != nil {
+		t.Fatalf("expected ap lint to pass without dev/linters, got: %v\noutput:\n%s", err, output)
 	}
 }
