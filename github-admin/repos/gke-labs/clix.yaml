@@ -16,5 +16,4 @@ branchProtection:
       requireCodeOwnerReviews: true
       requiredApprovingReviewCount: 1
 defaultRulesets:
-  - merge-queue
   - require-pr-reviews
