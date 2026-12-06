@@ -1,0 +1,111 @@
+# options
+
+> Adopt `github.com/gke-labs/gke-labs-infra/options` to bind composable Go option structs to CLI flags (`flag.FlagSet`), environment variables, `lowerCamelCase` maps (such as Kubernetes `ConfigMap.Data`), and `InitDefaults()` methods using only the Go standard library.
+
+## Local Wrapper Pattern
+
+Consume this module through a thin repository-local `pkg/options` package (as in `gke-labs/eval-runner/pkg/options`):
+
+- Define a repo-specific `DefaultEnvPrefix` (for example, `MYAPP_`).
+- Alias `Defaulter` and `ResolveOption`, and wrap the binding and resolution functions (`InitDefaults`, `BindFlags`, `LoadEnv`, `LoadEnvFrom`, `LoadMap`, `UnknownMapKeys`) plus the option builders (`WithFlagSet`, `WithEnvPrefix`, `WithLookupEnv`, `WithoutEnv`, `WithMap`).
+- Prepend `infraoptions.WithEnvPrefix(DefaultEnvPrefix)` in the wrapper's `Resolve` and `Parse`. Upstream `Resolve` and `Parse` skip environment variables unless `WithEnvPrefix` is passed; prepending the default lets callers inherit `DefaultEnvPrefix`, override it with `WithEnvPrefix`, or disable it with `WithoutEnv`.
+- Place repo-specific custom option types implementing `encoding.TextUnmarshaler` (and `encoding.TextMarshaler` for `flag.FlagSet.PrintDefaults`) in `pkg/options/types.go`.
+
+## Precedence and Live Reload
+
+`Parse` and `Resolve` apply sources from highest to lowest precedence:
+
+`explicit CLI flags > environment variables > map/ConfigMap > InitDefaults()`
+
+- **`InitDefaults()`**: Walks anonymous embedded structs and named nested structs recursively, calling `Defaulter.InitDefaults()` on child structs before their parent so a parent can override child defaults. Promoted embedded `InitDefaults()` methods run once.
+- **Map / ConfigMap (`WithMap`)**: Applies `lowerCamelCase` entries and skips empty or whitespace-only values so defaults stay intact. Call `UnknownMapKeys` to detect unrecognized keys.
+- **Environment variables (`WithEnvPrefix`, optional `WithLookupEnv`)**: Reads `<PREFIX><SCREAMING_SNAKE_CASE>`. Pass `WithEnvPrefix("")` to opt into unprefixed variables; `WithLookupEnv` alone does not enable environment loading.
+- **Explicit CLI flags (`WithFlagSet` / `flagSet.Visit`)**: Only flags explicitly passed on the command line override lower layers, including values equal to the default, `false`, `""`, or `"none"`.
+- **Atomic re-resolution**: `Resolve` evaluates into a fresh copy of the target struct before replacing it. Removed map keys revert to defaults and parse errors leave the target unchanged, which makes `Resolve` safe to re-run on ConfigMap updates.
+
+## Struct Conventions, Naming, Types, and Tags
+
+Pass a non-nil pointer to a struct (`&config`) to every function. Binding skips unexported non-anonymous fields and returns an error on duplicate derived names or already-registered flags.
+
+- **Naming (`naming.go`)**: Exported field names split on case transitions and underscores while preserving acronyms:
+  - `ModelBaseURL` -> `--model-base-url` / `MYAPP_MODEL_BASE_URL` / `modelBaseURL`
+  - `GCPProjectID` -> `--gcp-project-id` / `MYAPP_GCP_PROJECT_ID` / `gcpProjectID`
+  - `AllowedHTTPHosts` -> `--allowed-http-hosts` / `MYAPP_ALLOWED_HTTP_HOSTS` / `allowedHTTPHosts`
+  - Map keys lowercase the leading word (including leading acronyms) and preserve uppercase acronyms in later words.
+- **Nesting**: Named nested structs prepend their split name (`Portal.CAFile` -> `--portal-ca-file`, `MYAPP_PORTAL_CA_FILE`, `portalCAFile`). Anonymous embedded structs flatten fields without a prefix. Embedded pointers to structs return an error.
+- **Supported leaf types**: `string`, `bool`, `int`, `int64`, `float64`, `time.Duration`, `[]string` (comma-separated, trimmed; empty string or case-insensitive `"none"` clears to `nil`), and any type whose pointer implements `encoding.TextUnmarshaler`.
+- **Custom types**: Struct types implementing `encoding.TextUnmarshaler` (such as `netip.Addr` or repo-specific value types) bind as leaf values rather than nested containers and still receive `InitDefaults()` if they implement `Defaulter`. Implement `encoding.TextMarshaler` (or `fmt.Stringer`) to format defaults in `flag.FlagSet.PrintDefaults()`.
+- **Struct tags**:
+  - `desc:"..."`: sets the flag usage description registered on `flag.FlagSet`.
+  - `options:"-"`: excludes a field from `InitDefaults`, flags, environment loading, and map loading; `Resolve` copies and preserves its existing value. Any other `options` tag value returns an error.
+
+## Minimal End-to-End Example
+
+Thin local wrapper (`pkg/options/options.go`; wrap the remaining helpers the same way):
+
+```go
+package options
+
+import (
+	"flag"
+
+	infraoptions "github.com/gke-labs/gke-labs-infra/options"
+)
+
+const DefaultEnvPrefix = "MYAPP_"
+
+type Defaulter = infraoptions.Defaulter
+type ResolveOption = infraoptions.ResolveOption
+
+func WithFlagSet(flagSet *flag.FlagSet) ResolveOption { return infraoptions.WithFlagSet(flagSet) }
+func WithEnvPrefix(prefix string) ResolveOption       { return infraoptions.WithEnvPrefix(prefix) }
+func WithoutEnv() ResolveOption                       { return infraoptions.WithoutEnv() }
+func WithMap(data map[string]string) ResolveOption    { return infraoptions.WithMap(data) }
+
+func withDefaultEnvPrefix(resolveOptions []ResolveOption) []ResolveOption {
+	combined := make([]ResolveOption, 0, len(resolveOptions)+1)
+	combined = append(combined, infraoptions.WithEnvPrefix(DefaultEnvPrefix))
+	combined = append(combined, resolveOptions...)
+	return combined
+}
+
+func Resolve(target any, resolveOptions ...ResolveOption) error {
+	return infraoptions.Resolve(target, withDefaultEnvPrefix(resolveOptions)...)
+}
+
+func Parse(flagSet *flag.FlagSet, arguments []string, target any, resolveOptions ...ResolveOption) error {
+	return infraoptions.Parse(flagSet, arguments, target, withDefaultEnvPrefix(resolveOptions)...)
+}
+```
+
+Option struct, CLI parsing, and ConfigMap reload:
+
+```go
+type ServerOptions struct {
+	ListenAddr string        `desc:"address to bind"`
+	Timeout    time.Duration `desc:"request timeout"`
+	Hosts      []string      `desc:"allowed hosts"`
+	Internal   string        `options:"-"`
+}
+
+func (o *ServerOptions) InitDefaults() {
+	o.ListenAddr = ":8080"
+	o.Timeout = 30 * time.Second
+}
+
+func run(arguments []string, configMap map[string]string) error {
+	var config ServerOptions
+	flagSet := flag.NewFlagSet("server", flag.ContinueOnError)
+	if err := options.Parse(flagSet, arguments, &config, options.WithMap(configMap)); err != nil {
+		return err
+	}
+	// Re-resolve on ConfigMap updates while keeping explicit CLI flags and env overrides:
+	return options.Resolve(&config, options.WithFlagSet(flagSet), options.WithMap(configMap))
+}
+```
+
+## References
+
+- [options/README.md](./README.md): Overview, precedence rules, and standalone usage example.
+- [options/options.go](./options.go): Public API (`InitDefaults`, `BindFlags`, `LoadEnv`, `LoadEnvFrom`, `LoadMap`, `UnknownMapKeys`, `Resolve`, `Parse`).
+- [options/naming.go](./naming.go): Acronym-aware word splitting and flag, environment variable, and map key formatting.
