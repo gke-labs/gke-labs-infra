@@ -288,6 +288,7 @@ func TestConfig_Linter_KnownDefaults(t *testing.T) {
 		"testOnlyImports",
 		"closeWriter",
 		"deferInLoop",
+		"protoClone",
 	}
 	var cfg *Config
 	for _, name := range known {
@@ -316,6 +317,7 @@ func TestConfig_InvalidLinterModes(t *testing.T) {
 		"testOnlyImports",
 		"closeWriter",
 		"deferInLoop",
+		"protoClone",
 	}
 	for _, linter := range linters {
 		t.Run(linter, func(t *testing.T) {
