@@ -86,6 +86,14 @@ func TestRegistry_FindAndDefaults(t *testing.T) {
 			wantDefaultSkipTests: false,
 		},
 		{
+			name:                 "protoclone alias",
+			lookup:               "protoClone",
+			wantName:             "protoclone",
+			wantDefaultMode:      ModeError,
+			wantDefaultSkipGen:   true,
+			wantDefaultSkipTests: false,
+		},
+		{
 			name:                 "portability",
 			lookup:               "portability",
 			wantName:             "portability",
@@ -119,8 +127,8 @@ func TestRegistry_FindAndDefaults(t *testing.T) {
 
 func TestRegistry_PlainAnalyzers(t *testing.T) {
 	plain := PlainAnalyzers()
-	if len(plain) != 7 {
-		t.Fatalf("expected 7 plain analyzers, got %d", len(plain))
+	if len(plain) != 8 {
+		t.Fatalf("expected 8 plain analyzers, got %d", len(plain))
 	}
 }
 
@@ -135,6 +143,10 @@ lint:
     unused:
       mode: ignore
       skipGenerated: false
+    protoClone:
+      mode: warn
+      skipGenerated: false
+      skipTests: true
 `
 	var cfg config.Config
 	if err := config.UnmarshalStrict([]byte(yamlContent), &cfg); err != nil {
@@ -158,5 +170,16 @@ lint:
 	}
 	if u.ResolveSkipGenerated(&cfg) {
 		t.Errorf("expected unused skipGenerated false (from override)")
+	}
+
+	pc := Find("protoClone")
+	if pc.ResolveMode(&cfg) != ModeWarn {
+		t.Errorf("expected protoClone mode warn, got %v", pc.ResolveMode(&cfg))
+	}
+	if pc.ResolveSkipGenerated(&cfg) {
+		t.Errorf("expected protoClone skipGenerated false (from override)")
+	}
+	if !pc.ResolveSkipTests(&cfg) {
+		t.Errorf("expected protoClone skipTests true (from override)")
 	}
 }

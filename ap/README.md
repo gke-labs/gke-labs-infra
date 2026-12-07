@@ -163,6 +163,9 @@ lint:
       useDefaultExcludes: true
     deferInLoop:
       mode: error
+    protoClone:
+      mode: error
+      skipGenerated: true
 ```
 
 `go.yaml` options:
@@ -182,6 +185,7 @@ lint:
   - `testOnlyImports.packages`: List of package import paths permitted only in test files (`*_test.go`).
   - `closeWriter.types`: List of type names whose instances must check errors when closed.
   - `droppedErrors`: Checks for dropped errors (calls whose returned `error` is ignored). Supports `exclude` (additional functions/methods to exclude), and `useDefaultExcludes` (boolean, defaults to `true` to exclude standard library functions).
+  - `protoClone`: Flags calls to `google.golang.org/protobuf/proto.Clone` when the imported `proto` package exports `CloneOf`, recommending `proto.CloneOf` instead. Skips generated files by default.
   - Baseline ratchet: `baseline:` is accepted on every analyzer section (`lint.analyzers.<check>.baseline: <path>`); the default file is `.ap/<analyzer>-baseline.txt`. Every analyzer uses a one-line format (`file:enclosingFunc:detail`, with the optional category field `droppederrors` writes). Running `ap lint --write-baseline` writes a baseline for each enabled analyzer that has findings (`ap lint droppederrors --write-baseline` still works). Matched findings are suppressed, and stale entries are reported so they can be removed and the baseline ratchets toward zero. This is the way to adopt a check at `mode: error` in a repo with existing findings, instead of `mode: warn`.
 
 ### proto.yaml
@@ -437,7 +441,7 @@ Commands:
 - `ls`: List discovered tasks under the selected subtree
 - `test`: Run tests (supports `--test.race` to run unit tests under the Go data race detector)
 - `e2e`: Run e2e tests
-- `lint`: Run linting tasks: go vet, govulncheck, go mod tidy -diff, the ap analyzers (`unused` [error], `testcontext` [warn], `replaceEmptyInterfaceWithAny` [warn], `testonlyimports` [error], `droppederrors` [error], `closewriter` [error], `deferinloop` [error]), and repository-local analyzers from `dev/linters/` (if `dev/linters/main.go` exists, built once and run via `go vet -vettool` on every other linted Go module)
+- `lint`: Run linting tasks: go vet, govulncheck, go mod tidy -diff, the ap analyzers (`unused` [error], `testcontext` [warn], `replaceEmptyInterfaceWithAny` [warn], `testonlyimports` [error], `droppederrors` [error], `closewriter` [error], `deferinloop` [error], `protoclone` [error]), and repository-local analyzers from `dev/linters/` (if `dev/linters/main.go` exists, built once and run via `go vet -vettool` on every other linted Go module)
 - `build`: Build artifacts. Positional targets can be subtree directories (building all images and build tasks beneath them) or specific image directories (`<parent>/images/<name>` containing a `Dockerfile`, building exactly that image with the repository root as the build context). Multiple targets build the union of specified images and subtrees.
 - `deploy`: Deploy artifacts
 - `generate`: Run generation tasks (runs legacy `dev/tasks/generate-*` scripts, `go generate ./...` in modules that contain `//go:generate` directives, container plugin generate tasks, and built-in presubmit/workflow generators; supports `--verify` to prove generators restore perturbed outputs and verify plugin generate tasks against the checkout, `--audit-generated` to find generated files lacking headers, and `--strict`)

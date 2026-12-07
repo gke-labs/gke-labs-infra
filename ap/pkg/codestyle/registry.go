@@ -22,6 +22,7 @@ import (
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/codestyle/deferinloop"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/codestyle/droppederrors"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/codestyle/fileset"
+	"github.com/gke-labs/gke-labs-infra/ap/pkg/codestyle/protoclone"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/codestyle/testcontext"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/codestyle/testonlyimports"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/codestyle/unused"
@@ -161,6 +162,16 @@ var Analyzers = []Registered{
 		DefaultSkipTests:     false,
 		New: func(policy fileset.Policy, _ *config.Config) *analysis.Analyzer {
 			return deferinloop.NewAnalyzer(policy)
+		},
+	},
+	{
+		Name:                 "protoclone",
+		ConfigName:           "protoClone",
+		DefaultMode:          ModeError,
+		DefaultSkipGenerated: true,
+		DefaultSkipTests:     false,
+		New: func(policy fileset.Policy, _ *config.Config) *analysis.Analyzer {
+			return protoclone.NewAnalyzer(policy)
 		},
 	},
 	{
