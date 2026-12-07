@@ -7,8 +7,6 @@ topics:
 settings:
   allowAutoMerge: true
   deleteBranchOnMerge: true
-defaultRulesets:
-  - require-pr-reviews
 customRulesets:
   - name: Main
     target: branch
@@ -36,5 +34,31 @@ customRulesets:
         actorType: User
         bypassMode: always
       - actorId: 170564944
+        actorType: User
+        bypassMode: always
+  - name: require-pr-reviews
+    target: branch
+    enforcement: active
+    conditions:
+      refName:
+        include:
+          - ~DEFAULT_BRANCH
+    rules:
+      deletion: true
+      nonFastForward: true
+      pullRequest:
+        requiredApprovingReviewCount: 1
+        allowedMergeMethods:
+          - merge
+          - squash
+          - rebase
+    bypassActors:
+      - actorId: 5
+        actorType: RepositoryRole
+        bypassMode: always
+      - actorId: 11047174
+        actorType: User
+        bypassMode: always
+      - actorId: 55160426
         actorType: User
         bypassMode: always

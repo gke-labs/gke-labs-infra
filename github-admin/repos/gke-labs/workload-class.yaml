@@ -1,7 +1,5 @@
 owner: gke-labs
 name: workload-class
-defaultRulesets:
-  - require-pr-reviews
 customRulesets:
   - name: Block Force Pushes, Restrict Deletions
     target: branch
@@ -33,13 +31,34 @@ customRulesets:
       requiredStatusChecks:
         strict: true
         contexts:
-          - cla/google
           - Docker Build
           - Lint
           - Chart Tests
           - E2E Tests
           - Unit Tests
+          - cla/google
     bypassActors:
       - actorId: 51032967
         actorType: User
+        bypassMode: always
+  - name: require-pr-reviews
+    target: branch
+    enforcement: active
+    conditions:
+      refName:
+        include:
+          - ~DEFAULT_BRANCH
+    rules:
+      deletion: true
+      nonFastForward: true
+      pullRequest:
+        requiredApprovingReviewCount: 1
+        dismissStaleReviewsOnPush: true
+        allowedMergeMethods:
+          - merge
+          - squash
+          - rebase
+    bypassActors:
+      - actorId: 5
+        actorType: RepositoryRole
         bypassMode: always
