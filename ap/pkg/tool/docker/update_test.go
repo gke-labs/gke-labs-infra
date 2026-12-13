@@ -386,8 +386,8 @@ buildx:
 		if err := yaml.Unmarshal(data, &parsed); err != nil {
 			t.Fatal(err)
 		}
-		if len(parsed.Buildx) != 1 || parsed.Buildx[0].Version != "0.38.2" {
-			t.Errorf("expected buildx to be updated to 0.38.2, got: %v", parsed.Buildx)
+		if len(parsed.Buildx) != 2 || parsed.Buildx[0].Version != "0.38.2" || parsed.Buildx[1].Version != "0.38.1" {
+			t.Errorf("expected buildx to contain [0.38.2 0.38.1], got: %v", parsed.Buildx)
 		}
 	})
 
@@ -444,8 +444,8 @@ buildx:
 		if err := yaml.Unmarshal(data, &parsed); err != nil {
 			t.Fatal(err)
 		}
-		if len(parsed.Docker) != 1 || parsed.Docker[0].Version != "30.0.0" {
-			t.Errorf("expected docker to be updated to 30.0.0, got: %v", parsed.Docker)
+		if len(parsed.Docker) != 2 || parsed.Docker[0].Version != "30.0.0" || parsed.Docker[1].Version != "29.9.2" {
+			t.Errorf("expected docker to contain [30.0.0 29.9.2], got: %v", parsed.Docker)
 		}
 	})
 }

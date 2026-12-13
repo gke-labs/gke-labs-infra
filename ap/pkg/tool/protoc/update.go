@@ -29,7 +29,7 @@ import (
 )
 
 // UpdateVersionsFile fetches protoc releases from the GitHub API and plugin versions
-// using 'go list -m -versions', then rewrites ap/pkg/tool/protoc/versions.yaml atomically.
+// using 'go list -m -versions', then merges them into ap/pkg/tool/protoc/versions.yaml atomically.
 func UpdateVersionsFile(ctx context.Context, repoRoot string) error {
 	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
 		var cancel context.CancelFunc
@@ -78,9 +78,6 @@ func UpdateVersionsFile(ctx context.Context, repoRoot string) error {
 		}
 	}
 
-	// Sort releases newest first
-	toolversions.SortNewestFirst(releases)
-
 	// Resolve latest plugin versions via go list
 	plugins := make(map[string]string)
 	pluginModules := map[string]string{
@@ -118,15 +115,21 @@ func UpdateVersionsFile(ctx context.Context, repoRoot string) error {
 		plugins[pluginName] = newest
 	}
 
+	targetPath := filepath.Join(repoRoot, "ap", "pkg", "tool", "protoc", "versions.yaml")
+	existing, err := toolversions.ReadFile(targetPath, "protoc")
+	if err != nil {
+		return err
+	}
+	merged := toolversions.Merge(existing, releases)
+
 	data, err := yaml.Marshal(&versionsData{
-		Protoc:  releases,
+		Protoc:  merged,
 		Plugins: plugins,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to marshal versions data: %w", err)
 	}
 
-	targetPath := filepath.Join(repoRoot, "ap", "pkg", "tool", "protoc", "versions.yaml")
 	if err := fileutils.WriteFileAtomic(ctx, targetPath, data, 0644); err != nil {
 		return fmt.Errorf("failed to write %s: %w", targetPath, err)
 	}

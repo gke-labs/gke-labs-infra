@@ -15,6 +15,8 @@
 package versions
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -131,5 +133,51 @@ func TestSortNewestFirst(t *testing.T) {
 	SortNewestFirst(rels)
 	if rels[0].Version != "29.9.2" || rels[1].Version != "29.8.2" || rels[2].Version != "28.0.1" {
 		t.Errorf("unexpected sort order: %v", rels)
+	}
+}
+
+func TestMerge(t *testing.T) {
+	existing := []Release{
+		{Version: "v1.1.0", Assets: map[string]string{"linux-amd64": "sha256:old"}},
+		{Version: "v1.0.0", Assets: map[string]string{"linux-amd64": "sha256:kept"}},
+	}
+	incoming := []Release{
+		{Version: "1.1.0", Assets: map[string]string{"linux-amd64": "sha256:refreshed"}},
+		{Version: "v1.2.0", Assets: map[string]string{"linux-amd64": "sha256:new"}},
+	}
+
+	got := Merge(existing, incoming)
+	wantVersions := []string{"v1.2.0", "1.1.0", "v1.0.0"}
+	if len(got) != len(wantVersions) {
+		t.Fatalf("Merge returned %d releases, want %d: %v", len(got), len(wantVersions), got)
+	}
+	for i, want := range wantVersions {
+		if got[i].Version != want {
+			t.Errorf("got[%d].Version = %q, want %q", i, got[i].Version, want)
+		}
+	}
+	if got[1].Assets["linux-amd64"] != "sha256:refreshed" {
+		t.Errorf("expected incoming digest to refresh existing entry, got %q", got[1].Assets["linux-amd64"])
+	}
+	if got[2].Assets["linux-amd64"] != "sha256:kept" {
+		t.Errorf("expected older entry digest to be preserved, got %q", got[2].Assets["linux-amd64"])
+	}
+}
+
+func TestReadFile(t *testing.T) {
+	missing, err := ReadFile(filepath.Join(t.TempDir(), "missing.yaml"), "tools")
+	if err != nil {
+		t.Fatalf("ReadFile missing file returned error: %v", err)
+	}
+	if len(missing) != 0 {
+		t.Fatalf("ReadFile missing file returned %v, want empty", missing)
+	}
+
+	badPath := filepath.Join(t.TempDir(), "bad.yaml")
+	if err := os.WriteFile(badPath, []byte("tools: [invalid\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadFile(badPath, "tools"); err == nil {
+		t.Fatal("expected error reading invalid YAML, got nil")
 	}
 }

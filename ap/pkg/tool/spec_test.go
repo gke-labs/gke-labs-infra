@@ -282,8 +282,8 @@ func TestSpec_VersionsYAML(t *testing.T) {
 			if err != nil {
 				t.Fatalf("failed to parse versions.yaml: %v", err)
 			}
-			if len(rels) != 5 {
-				t.Fatalf("expected exactly 5 releases in versions.yaml, got %d", len(rels))
+			if len(rels) < 5 {
+				t.Fatalf("expected at least 5 releases in versions.yaml, got %d", len(rels))
 			}
 
 			for _, rel := range rels {
