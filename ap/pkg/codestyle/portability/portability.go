@@ -180,7 +180,7 @@ func NewTask(tree *sourcetree.SourceTree, dir, repoRoot string) (tasks.Task, err
 	reg := codestyle.Find("portability")
 	mode := codestyle.ModeError
 	if reg != nil {
-		mode = reg.ResolveMode(cfg)
+		mode = reg.ResolveMode(cfg, "")
 	}
 	if mode == codestyle.ModeIgnore {
 		return nil, nil
