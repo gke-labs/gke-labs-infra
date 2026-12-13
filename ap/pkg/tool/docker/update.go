@@ -93,7 +93,11 @@ func Update(ctx context.Context, repoRoot string, opts ...UpdateOptions) error {
 		if err != nil {
 			return fmt.Errorf("failed to fetch docker releases: %w", err)
 		}
-		dockerReleases = rels
+		existingDocker, err := toolversions.ReadFile(targetPath, "docker")
+		if err != nil {
+			return err
+		}
+		dockerReleases = toolversions.Merge(existingDocker, rels)
 	} else {
 		existingDocker, err := loadExistingSection(targetPath, "docker", parsedDockerReleases)
 		if err != nil {
@@ -107,7 +111,11 @@ func Update(ctx context.Context, repoRoot string, opts ...UpdateOptions) error {
 		if err != nil {
 			return fmt.Errorf("failed to fetch buildx releases: %w", err)
 		}
-		buildxReleases = rels
+		existingBuildx, err := toolversions.ReadFile(targetPath, "buildx")
+		if err != nil {
+			return err
+		}
+		buildxReleases = toolversions.Merge(existingBuildx, rels)
 	} else {
 		existingBuildx, err := loadExistingSection(targetPath, "buildx", parsedBuildxReleases)
 		if err != nil {

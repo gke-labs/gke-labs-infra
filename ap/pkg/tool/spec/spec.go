@@ -662,7 +662,7 @@ func ResolveRelease(ctx context.Context, spec *Spec, version string) (*ResolvedR
 	}, nil
 }
 
-// Update fetches newest releases from spec.Source and updates versions.yaml newest first.
+// Update fetches newest releases from spec.Source and merges them into versions.yaml newest first.
 func Update(ctx context.Context, spec *Spec, repoRoot string) error {
 	if repoRoot == "" {
 		return fmt.Errorf("repoRoot is required for Update")
@@ -714,24 +714,25 @@ func Update(ctx context.Context, spec *Spec, repoRoot string) error {
 		return fmt.Errorf("no valid releases found for %s", spec.Name)
 	}
 
-	toolversions.SortNewestFirst(releases)
-	if len(releases) > maxReleases {
-		releases = releases[:maxReleases]
-	}
-
-	data, err := yaml.Marshal(map[string][]toolversions.Release{
-		spec.Name: releases,
-	})
-	if err != nil {
-		return fmt.Errorf("failed to marshal %s versions data: %w", spec.Name, err)
-	}
-
 	targetPath := spec.VersionsPath
 	if targetPath == "" {
 		targetPath = filepath.Join("ap", "pkg", "tool", spec.Name, "versions.yaml")
 	}
 	if !filepath.IsAbs(targetPath) {
 		targetPath = filepath.Join(repoRoot, targetPath)
+	}
+
+	existing, err := toolversions.ReadFile(targetPath, spec.Name)
+	if err != nil {
+		return err
+	}
+	merged := toolversions.Merge(existing, releases)
+
+	data, err := yaml.Marshal(map[string][]toolversions.Release{
+		spec.Name: merged,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to marshal %s versions data: %w", spec.Name, err)
 	}
 
 	if err := fileutils.WriteFileAtomic(ctx, targetPath, data, 0644); err != nil {

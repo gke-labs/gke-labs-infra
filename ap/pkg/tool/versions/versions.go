@@ -16,7 +16,9 @@ package versions
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,6 +59,23 @@ func Parse(data []byte, section string) ([]Release, error) {
 	return releases, nil
 }
 
+// ReadFile reads and parses the given section from a versions.yaml file.
+// If the file does not exist, it returns nil, nil.
+func ReadFile(path, section string) ([]Release, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to read %s: %w", path, err)
+	}
+	releases, err := Parse(data, section)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse existing %s section from %s: %w", section, path, err)
+	}
+	return releases, nil
+}
+
 // Latest returns the newest known release from the slice, or nil if empty.
 func Latest(releases []Release) *Release {
 	if len(releases) == 0 {
@@ -65,16 +84,40 @@ func Latest(releases []Release) *Release {
 	return &releases[0]
 }
 
+func normalizeVersion(version string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(version), "go"), "v")
+}
+
 // Lookup finds a release by version string (with or without 'v' or 'go' prefix).
 func Lookup(releases []Release, version string) (*Release, bool) {
-	norm := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(version), "go"), "v")
+	normalized := normalizeVersion(version)
 	for i := range releases {
-		relNorm := strings.TrimPrefix(strings.TrimPrefix(releases[i].Version, "go"), "v")
-		if relNorm == norm {
+		if normalizeVersion(releases[i].Version) == normalized {
 			return &releases[i], true
 		}
 	}
 	return nil, false
+}
+
+// Merge combines existing and incoming releases, matching versions with the
+// same normalization as Lookup. Incoming releases replace matching existing
+// entries while preserving all other existing releases, sorted newest first.
+func Merge(existing, incoming []Release) []Release {
+	merged := make([]Release, 0, len(existing)+len(incoming))
+	indexByVersion := make(map[string]int, len(existing)+len(incoming))
+	for _, list := range [][]Release{existing, incoming} {
+		for _, release := range list {
+			key := normalizeVersion(release.Version)
+			if index, ok := indexByVersion[key]; ok {
+				merged[index] = release
+				continue
+			}
+			indexByVersion[key] = len(merged)
+			merged = append(merged, release)
+		}
+	}
+	SortNewestFirst(merged)
+	return merged
 }
 
 // Compare compares two semantic versions. It returns 1 if a > b, -1 if a < b, and 0 if a == b.
@@ -126,7 +169,10 @@ func parseVersionParts(v string) []int {
 
 // SortNewestFirst sorts releases by version, newest first.
 func SortNewestFirst(releases []Release) {
-	sort.Slice(releases, func(i, j int) bool {
-		return Compare(releases[i].Version, releases[j].Version) > 0
+	sort.SliceStable(releases, func(i, j int) bool {
+		if order := Compare(releases[i].Version, releases[j].Version); order != 0 {
+			return order > 0
+		}
+		return releases[i].Version > releases[j].Version
 	})
 }

@@ -15,20 +15,25 @@
 package gotool
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/gke-labs/gke-labs-infra/ap/pkg/scoped"
 	toolversions "github.com/gke-labs/gke-labs-infra/ap/pkg/tool/versions"
+	"gopkg.in/yaml.v3"
 )
 
 func TestVersionsYAML_Structure(t *testing.T) {
 	if len(parsedGoReleases) == 0 {
 		t.Fatal("no Go releases parsed from versions.yaml")
 	}
-	if len(parsedGoReleases) != 5 {
-		t.Fatalf("expected exactly 5 releases in versions.yaml, got %d", len(parsedGoReleases))
+	if len(parsedGoReleases) < 5 {
+		t.Fatalf("expected at least 5 releases in versions.yaml, got %d", len(parsedGoReleases))
 	}
 
 	for _, rel := range parsedGoReleases {
@@ -116,5 +121,59 @@ func TestNoGoGenerateDirective(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("failed walking directory: %v", err)
+	}
+}
+
+func TestUpdate_PreservesExistingVersions(t *testing.T) {
+	tempRepo := t.TempDir()
+	targetPath := filepath.Join(tempRepo, "ap", "pkg", "tool", "go", "versions.yaml")
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	existingData, err := yaml.Marshal(&versionsData{Go: []toolversions.Release{
+		{Version: "go1.27.2", Assets: map[string]string{"linux-amd64": "sha256:stale"}},
+		{Version: "go1.27.0", Assets: map[string]string{"linux-amd64": "sha256:older"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(targetPath, existingData, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	var upstream []dlRelease
+	for _, version := range []string{"go1.27.6", "go1.27.5", "go1.27.4", "go1.27.3", "go1.27.2", "go1.27.1"} {
+		var files []dlFile
+		for _, platform := range supportedPlatforms {
+			goos, goarch, _ := strings.Cut(platform, "-")
+			files = append(files, dlFile{OS: goos, Arch: goarch, SHA256: version, Kind: "archive"})
+		}
+		upstream = append(upstream, dlRelease{Version: version, Stable: true, Files: files})
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(upstream)
+	}))
+	defer server.Close()
+
+	t.Setenv("GO_DEV_DL_URL", server.URL)
+	if err := Update(scoped.WithHTTPClient(t.Context(), server.Client()), tempRepo); err != nil {
+		t.Fatalf("Update failed: %v", err)
+	}
+
+	got, err := toolversions.ReadFile(targetPath, "go")
+	if err != nil {
+		t.Fatalf("reading updated versions.yaml: %v", err)
+	}
+	want := []string{"go1.27.6", "go1.27.5", "go1.27.4", "go1.27.3", "go1.27.2", "go1.27.0"}
+	if len(got) != len(want) {
+		t.Fatalf("got %d releases, want %d: %v", len(got), len(want), got)
+	}
+	for i, wantVersion := range want {
+		if got[i].Version != wantVersion {
+			t.Errorf("got[%d].Version = %q, want %q", i, got[i].Version, wantVersion)
+		}
+	}
+	if got[4].Assets["linux-amd64"] != "sha256:go1.27.2" || got[5].Assets["linux-amd64"] != "sha256:older" {
+		t.Errorf("unexpected digests: go1.27.2=%q go1.27.0=%q", got[4].Assets["linux-amd64"], got[5].Assets["linux-amd64"])
 	}
 }

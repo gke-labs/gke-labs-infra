@@ -50,8 +50,8 @@ type dlRelease struct {
 	Files   []dlFile `json:"files"`
 }
 
-// Update fetches the newest Go releases from go.dev and updates
-// ap/pkg/tool/go/versions.yaml with the top 5 releases and their SHA-256 digests.
+// Update fetches the newest Go releases from go.dev and merges the top 5
+// releases and their SHA-256 digests into ap/pkg/tool/go/versions.yaml.
 func Update(ctx context.Context, repoRoot string) error {
 	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
 		var cancel context.CancelFunc
@@ -139,14 +139,20 @@ func Update(ctx context.Context, repoRoot string) error {
 		releases = releases[:maxReleases]
 	}
 
+	targetPath := filepath.Join(repoRoot, "ap", "pkg", "tool", "go", "versions.yaml")
+	existing, err := toolversions.ReadFile(targetPath, "go")
+	if err != nil {
+		return err
+	}
+	merged := toolversions.Merge(existing, releases)
+
 	data, err := yaml.Marshal(&versionsData{
-		Go: releases,
+		Go: merged,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to marshal go versions data: %w", err)
 	}
 
-	targetPath := filepath.Join(repoRoot, "ap", "pkg", "tool", "go", "versions.yaml")
 	if err := fileutils.WriteFileAtomic(ctx, targetPath, data, 0644); err != nil {
 		return fmt.Errorf("failed to write %s: %w", targetPath, err)
 	}

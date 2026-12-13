@@ -18,10 +18,15 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	toolversions "github.com/gke-labs/gke-labs-infra/ap/pkg/tool/versions"
+	"gopkg.in/yaml.v3"
 )
 
 func TestFetchText(t *testing.T) {
@@ -127,5 +132,57 @@ func TestFetchText(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type fakeSource struct{ versions []string }
+
+func (f *fakeSource) Versions(context.Context) ([]string, error) { return f.versions, nil }
+func (f *fakeSource) AssetURL(tag, goos, goarch string) string   { return tag }
+func (f *fakeSource) Digest(_ context.Context, tag, _, _ string) (string, error) {
+	return "sha256:" + tag, nil
+}
+
+func TestUpdate_PreservesExistingVersions(t *testing.T) {
+	tempRepo := t.TempDir()
+	targetPath := filepath.Join(tempRepo, "ap", "pkg", "tool", "demo", "versions.yaml")
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	existingData, err := yaml.Marshal(map[string][]toolversions.Release{"demo": {
+		{Version: "v1.2.0", Assets: map[string]string{"linux-amd64": "sha256:stale"}},
+		{Version: "v1.0.0", Assets: map[string]string{"linux-amd64": "sha256:older"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(targetPath, existingData, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	testSpec := &Spec{
+		Name:      "demo",
+		Platforms: []string{"linux-amd64"},
+		Source:    &fakeSource{versions: []string{"v1.6.0", "v1.5.0", "v1.4.0", "v1.3.0", "v1.2.0", "v1.1.0"}},
+	}
+	if err := Update(t.Context(), testSpec, tempRepo); err != nil {
+		t.Fatalf("Update failed: %v", err)
+	}
+
+	got, err := toolversions.ReadFile(targetPath, "demo")
+	if err != nil {
+		t.Fatalf("reading updated versions.yaml: %v", err)
+	}
+	want := []string{"v1.6.0", "v1.5.0", "v1.4.0", "v1.3.0", "v1.2.0", "v1.0.0"}
+	if len(got) != len(want) {
+		t.Fatalf("got %d releases, want %d: %v", len(got), len(want), got)
+	}
+	for i, wantVersion := range want {
+		if got[i].Version != wantVersion {
+			t.Errorf("got[%d].Version = %q, want %q", i, got[i].Version, wantVersion)
+		}
+	}
+	if got[4].Assets["linux-amd64"] != "sha256:v1.2.0" || got[5].Assets["linux-amd64"] != "sha256:older" {
+		t.Errorf("unexpected digests: v1.2.0=%q v1.0.0=%q", got[4].Assets["linux-amd64"], got[5].Assets["linux-amd64"])
 	}
 }
