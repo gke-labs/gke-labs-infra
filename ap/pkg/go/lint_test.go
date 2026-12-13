@@ -1335,3 +1335,59 @@ func TestLintTasks_TidyDisabled(t *testing.T) {
 		}
 	}
 }
+
+func TestLintTasks_ProtoCloneGoVersion(t *testing.T) {
+	tests := []struct {
+		name     string
+		goMod    string
+		wantMode codestyle.Mode
+	}{
+		{
+			name:     "below_threshold_1.27.4",
+			goMod:    "module test\n\ngo 1.27.4\n",
+			wantMode: codestyle.ModeWarn,
+		},
+		{
+			name:     "at_threshold_1.27.5",
+			goMod:    "module test\n\ngo 1.27.5\n",
+			wantMode: codestyle.ModeError,
+		},
+		{
+			name:     "toolchain_does_not_promote",
+			goMod:    "module test\n\ngo 1.27.4\n\ntoolchain go1.27.5\n",
+			wantMode: codestyle.ModeWarn,
+		},
+		{
+			name:     "missing_go_directive",
+			goMod:    "module test\n",
+			wantMode: codestyle.ModeWarn,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(tt.goMod), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			r, err := sourcetree.Open(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			taskGroup, err := LintTasks(r, dir)
+			if err != nil {
+				t.Fatalf("LintTasks failed: %v", err)
+			}
+			at := findAnalyzersTask(taskGroup)
+			if at == nil {
+				t.Fatalf("expected AnalyzersTask to be created")
+			}
+			if got := at.Enabled["protoclone"]; got != tt.wantMode {
+				t.Errorf("protoclone mode = %v, want %v", got, tt.wantMode)
+			}
+		})
+	}
+}

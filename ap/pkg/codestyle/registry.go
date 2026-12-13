@@ -15,6 +15,7 @@
 package codestyle
 
 import (
+	"go/version"
 	"strings"
 
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/codestyle/any"
@@ -41,12 +42,13 @@ const (
 
 // Registered represents a registered analyzer and its defaults.
 type Registered struct {
-	Analyzer             *analysis.Analyzer
-	Name                 string
-	ConfigName           string
-	DefaultMode          Mode
-	DefaultSkipGenerated bool
-	DefaultSkipTests     bool
+	Analyzer              *analysis.Analyzer
+	Name                  string
+	ConfigName            string
+	DefaultMode           Mode
+	DefaultErrorGoVersion string
+	DefaultSkipGenerated  bool
+	DefaultSkipTests      bool
 
 	New func(policy fileset.Policy, cfg *config.Config) *analysis.Analyzer
 }
@@ -70,14 +72,25 @@ func (r *Registered) Matches(name string) bool {
 	return false
 }
 
-// ResolveMode returns the effective mode for this analyzer from config, falling back to DefaultMode.
-func (r *Registered) ResolveMode(cfg *config.Config) Mode {
-	if cfg == nil {
-		return r.DefaultMode
+// ResolveMode returns the effective mode for this analyzer. An explicit mode in
+// cfg takes precedence; otherwise, when DefaultErrorGoVersion and goVersion are
+// valid Go versions with goVersion >= DefaultErrorGoVersion, it returns
+// ModeError; otherwise it falls back to DefaultMode.
+func (r *Registered) ResolveMode(cfg *config.Config, goVersion string) Mode {
+	if cfg != nil {
+		analyzerConfig := cfg.Linter(r.ConfigKey())
+		if mode := analyzerConfig.GetMode(); mode != "" {
+			return Mode(mode)
+		}
 	}
-	analyzerConfig := cfg.Linter(r.ConfigKey())
-	if mode := analyzerConfig.GetMode(); mode != "" {
-		return Mode(mode)
+	if r.DefaultErrorGoVersion != "" && goVersion != "" {
+		normalizedGoVersion := goVersion
+		if !strings.HasPrefix(normalizedGoVersion, "go") {
+			normalizedGoVersion = "go" + normalizedGoVersion
+		}
+		if version.IsValid(normalizedGoVersion) && version.IsValid(r.DefaultErrorGoVersion) && version.Compare(normalizedGoVersion, r.DefaultErrorGoVersion) >= 0 {
+			return ModeError
+		}
 	}
 	return r.DefaultMode
 }
@@ -165,11 +178,12 @@ var Analyzers = []Registered{
 		},
 	},
 	{
-		Name:                 "protoclone",
-		ConfigName:           "protoClone",
-		DefaultMode:          ModeError,
-		DefaultSkipGenerated: true,
-		DefaultSkipTests:     false,
+		Name:                  "protoclone",
+		ConfigName:            "protoClone",
+		DefaultMode:           ModeWarn,
+		DefaultErrorGoVersion: "go1.27.5",
+		DefaultSkipGenerated:  true,
+		DefaultSkipTests:      false,
 		New: func(policy fileset.Policy, _ *config.Config) *analysis.Analyzer {
 			return protoclone.NewAnalyzer(policy)
 		},

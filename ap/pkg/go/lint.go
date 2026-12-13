@@ -33,6 +33,7 @@ import (
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/scoped"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/sourcetree"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tasks"
+	gotool "github.com/gke-labs/gke-labs-infra/ap/pkg/tool/go"
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/checker"
 	"golang.org/x/tools/go/packages"
@@ -430,6 +431,12 @@ func LintTasks(r *sourcetree.SourceTree, root string) (tasks.Task, error) {
 			continue
 		}
 
+		goModPath := filepath.Join(dir, "go.mod")
+		_, goVersion, err := gotool.ParseGoMod(goModPath)
+		if err != nil {
+			return nil, fmt.Errorf("parsing %s: %w", goModPath, err)
+		}
+
 		modGroup := &tasks.Group{
 			Name:            fmt.Sprintf("go-lint-%s", filepath.Base(dir)),
 			ContinueOnError: true,
@@ -465,7 +472,7 @@ func LintTasks(r *sourcetree.SourceTree, root string) (tasks.Task, error) {
 		}
 
 		for _, reg := range codestyle.Analyzers {
-			mode := reg.ResolveMode(cfg)
+			mode := reg.ResolveMode(cfg, goVersion)
 			if mode == codestyle.ModeIgnore {
 				continue
 			}
