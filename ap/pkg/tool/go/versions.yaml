@@ -1,4 +1,11 @@
 go:
+    - version: go1.27.5
+      assets:
+        darwin-amd64: sha256:830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597
+        darwin-arm64: sha256:fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0
+        linux-amd64: sha256:174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+        linux-arm64: sha256:6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
+        windows-amd64: sha256:d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847
     - version: go1.27.4
       assets:
         darwin-amd64: sha256:2b799377704ef12db39bd254995d5c348c9cc8d86562ca817724390e56c38f43
@@ -27,10 +34,3 @@ go:
         linux-amd64: sha256:63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445
         linux-arm64: sha256:3450b45a3f9ee8568792736a5c5e70a1f2e9b36c35a8f74958c03e51d7d92bec
         windows-amd64: sha256:a3911b5e0e1b1053f25ed0675f4c1c6aad1e2bfcf253df2b9be4caabd2edd95d
-    - version: go1.27.0
-      assets:
-        darwin-amd64: sha256:d3314e25496e4381d71a5c51d2907e7af655d199f6780b549f015bd85fef4986
-        darwin-arm64: sha256:90493b3bbd5e10f91d12153198bf1994fd756399b4fec93b49b0c6e2acdeeb3e
-        linux-amd64: sha256:675c26c449cbb18fc24b74650de1eabbae6e16f64326fd85a283fb3b58280685
-        linux-arm64: sha256:51798d2c42d0e1c6ed7fd9f48728b4193abac9e8aad6dbac2fe96a81f5909bda
-        windows-amd64: sha256:f0c0a0d33ba94f4d2c5dbc887334ce678b21813504ddb3aafcb06e60a5a667c4
