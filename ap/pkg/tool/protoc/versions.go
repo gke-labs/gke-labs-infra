@@ -35,25 +35,59 @@ var supportedPlatforms = []string{
 }
 
 type versionsData struct {
-	Protoc  []toolversions.Release `yaml:"protoc"`
-	Plugins map[string]string      `yaml:"plugins"`
+	Protoc  []toolversions.Release            `yaml:"protoc"`
+	Plugins map[string][]toolversions.Release `yaml:"plugins"`
+}
+
+func parseVersions(data []byte) (versionsData, error) {
+	protocReleases, err := toolversions.Parse(data, "protoc")
+	if err != nil {
+		return versionsData{}, err
+	}
+	plugins, err := parsePlugins(data)
+	if err != nil {
+		return versionsData{}, err
+	}
+	return versionsData{
+		Protoc:  protocReleases,
+		Plugins: plugins,
+	}, nil
+}
+
+func parsePlugins(data []byte) (map[string][]toolversions.Release, error) {
+	var raw map[string]yaml.Node
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		return nil, fmt.Errorf("failed to parse yaml: %w", err)
+	}
+	pluginsNode, ok := raw["plugins"]
+	if !ok {
+		return nil, nil
+	}
+	pluginsBytes, err := yaml.Marshal(&pluginsNode)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal plugins section: %w", err)
+	}
+	var pluginNodes map[string]yaml.Node
+	if err := yaml.Unmarshal(pluginsBytes, &pluginNodes); err != nil {
+		return nil, fmt.Errorf("failed to decode plugins section: %w", err)
+	}
+	plugins := make(map[string][]toolversions.Release, len(pluginNodes))
+	for name := range pluginNodes {
+		releases, err := toolversions.Parse(pluginsBytes, name)
+		if err != nil {
+			return nil, fmt.Errorf("plugin %q: %w", name, err)
+		}
+		plugins[name] = releases
+	}
+	return plugins, nil
 }
 
 var parsedVersions = func() versionsData {
-	protocRels, err := toolversions.Parse(embeddedVersionsYAML, "protoc")
+	parsed, err := parseVersions(embeddedVersionsYAML)
 	if err != nil {
 		panic(fmt.Sprintf("failed to parse embedded versions.yaml: %v", err))
 	}
-	var raw struct {
-		Plugins map[string]string `yaml:"plugins"`
-	}
-	if err := yaml.Unmarshal(embeddedVersionsYAML, &raw); err != nil {
-		panic(fmt.Sprintf("failed to parse embedded versions.yaml plugins: %v", err))
-	}
-	return versionsData{
-		Protoc:  protocRels,
-		Plugins: raw.Plugins,
-	}
+	return parsed
 }()
 
 // Latest returns the newest protoc release whose MinGoVersion gate is
@@ -67,12 +101,20 @@ func Lookup(version string) (*toolversions.Release, bool) {
 	return toolversions.Lookup(parsedVersions.Protoc, version)
 }
 
-// PluginVersion returns the pinned version for a plugin from the table.
-func PluginVersion(name string) (string, bool) {
-	norm := name
-	if !strings.HasPrefix(norm, "protoc-gen-") {
-		norm = "protoc-gen-" + norm
+func (v *versionsData) pluginVersion(name, goVersion string) (string, bool) {
+	normalized := name
+	if !strings.HasPrefix(normalized, "protoc-gen-") {
+		normalized = "protoc-gen-" + normalized
 	}
-	v, ok := parsedVersions.Plugins[norm]
-	return v, ok
+	release := toolversions.Latest(v.Plugins[normalized], goVersion)
+	if release == nil {
+		return "", false
+	}
+	return release.Version, true
+}
+
+// PluginVersion returns the newest version for a plugin whose MinGoVersion gate
+// is satisfied by goVersion (or that is ungated).
+func PluginVersion(name, goVersion string) (string, bool) {
+	return parsedVersions.pluginVersion(name, goVersion)
 }

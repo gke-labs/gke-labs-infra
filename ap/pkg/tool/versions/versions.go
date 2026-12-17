@@ -33,7 +33,7 @@ import (
 type Release struct {
 	Version      string            `yaml:"version"`
 	MinGoVersion string            `yaml:"minGoVersion,omitempty"`
-	Assets       map[string]string `yaml:"assets"`
+	Assets       map[string]string `yaml:"assets,omitempty"`
 }
 
 // Parse parses and strictly decodes the given section from YAML data into []Release.

@@ -16,6 +16,7 @@ package protoc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -27,6 +28,21 @@ import (
 	toolversions "github.com/gke-labs/gke-labs-infra/ap/pkg/tool/versions"
 	"gopkg.in/yaml.v3"
 )
+
+func readPluginsFile(path string) (map[string][]toolversions.Release, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to read %s: %w", path, err)
+	}
+	plugins, err := parsePlugins(data)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse existing plugins section from %s: %w", path, err)
+	}
+	return plugins, nil
+}
 
 // UpdateVersionsFile fetches protoc releases from the GitHub API and plugin versions
 // using 'go list -m -versions', then merges them into ap/pkg/tool/protoc/versions.yaml atomically.
@@ -79,7 +95,7 @@ func UpdateVersionsFile(ctx context.Context, repoRoot string) error {
 	}
 
 	// Resolve latest plugin versions via go list
-	plugins := make(map[string]string)
+	incomingPlugins := make(map[string][]toolversions.Release)
 	pluginModules := map[string]string{
 		"protoc-gen-go":      "google.golang.org/protobuf",
 		"protoc-gen-go-grpc": "google.golang.org/grpc/cmd/protoc-gen-go-grpc",
@@ -112,7 +128,7 @@ func UpdateVersionsFile(ctx context.Context, repoRoot string) error {
 		if newest == "" {
 			newest = fields[len(fields)-1]
 		}
-		plugins[pluginName] = newest
+		incomingPlugins[pluginName] = []toolversions.Release{{Version: newest}}
 	}
 
 	targetPath := filepath.Join(repoRoot, "ap", "pkg", "tool", "protoc", "versions.yaml")
@@ -122,9 +138,21 @@ func UpdateVersionsFile(ctx context.Context, repoRoot string) error {
 	}
 	merged := toolversions.Merge(existing, releases)
 
+	existingPlugins, err := readPluginsFile(targetPath)
+	if err != nil {
+		return err
+	}
+	mergedPlugins := make(map[string][]toolversions.Release, len(existingPlugins)+len(incomingPlugins))
+	for name, existingReleases := range existingPlugins {
+		mergedPlugins[name] = toolversions.Merge(existingReleases, nil)
+	}
+	for name, incomingReleases := range incomingPlugins {
+		mergedPlugins[name] = toolversions.Merge(existingPlugins[name], incomingReleases)
+	}
+
 	data, err := yaml.Marshal(&versionsData{
 		Protoc:  merged,
-		Plugins: plugins,
+		Plugins: mergedPlugins,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to marshal versions data: %w", err)

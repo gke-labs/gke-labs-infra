@@ -62,9 +62,45 @@ func TestVersionsTableIntegrity(t *testing.T) {
 	}
 
 	for _, plugin := range []string{"protoc-gen-go", "protoc-gen-go-grpc"} {
-		ver, ok := PluginVersion(plugin)
+		ver, ok := PluginVersion(plugin, "")
 		if !ok || ver == "" {
 			t.Errorf("missing version for plugin %s", plugin)
+		}
+		releases := parsedVersions.Plugins[plugin]
+		for i, release := range releases {
+			if release.Version == "" {
+				t.Errorf("plugin %s entry %d has empty version", plugin, i)
+			}
+			if i > 0 && toolversions.Compare(releases[i-1].Version, release.Version) <= 0 {
+				t.Errorf("plugin %s table is not sorted newest-first: %s is not newer than %s", plugin, releases[i-1].Version, release.Version)
+			}
+		}
+	}
+}
+
+func TestParsePlugins_MinGoVersion(t *testing.T) {
+	valid := []byte("plugins:\n  protoc-gen-go:\n    - version: v1.37.0\n      minGoVersion: go1.27.5\n    - version: v1.36.12\n")
+	plugins, err := parsePlugins(valid)
+	if err != nil {
+		t.Fatalf("parsePlugins(valid) failed: %v", err)
+	}
+	table := versionsData{Plugins: plugins}
+	if got, ok := table.pluginVersion("go", "1.27.4"); !ok || got != "v1.36.12" {
+		t.Errorf("pluginVersion(go, 1.27.4) = (%q, %v), want (v1.36.12, true)", got, ok)
+	}
+	if got, ok := table.pluginVersion("protoc-gen-go", "go1.27.5"); !ok || got != "v1.37.0" {
+		t.Errorf("pluginVersion(protoc-gen-go, go1.27.5) = (%q, %v), want (v1.37.0, true)", got, ok)
+	}
+	if _, ok := table.pluginVersion("protoc-gen-unknown", "1.27.5"); ok {
+		t.Error("expected unknown plugin to return ok=false")
+	}
+
+	for _, bad := range []string{
+		"plugins:\n  protoc-gen-go:\n    - version: v1.37.0\n      minGoVersion: 1.27.5\n",
+		"plugins:\n  protoc-gen-go:\n    - version: v1.37.0\n      unknownField: true\n",
+	} {
+		if _, err := parsePlugins([]byte(bad)); err == nil {
+			t.Errorf("parsePlugins accepted invalid YAML: %s", bad)
 		}
 	}
 }
@@ -152,8 +188,46 @@ func TestUpdateVersionsFile(t *testing.T) {
 	if parsed.Protoc[1].Version != "36.9" {
 		t.Errorf("expected parsed.Protoc[1].Version to be 36.9, got: %s", parsed.Protoc[1].Version)
 	}
-	if parsed.Plugins["protoc-gen-go"] == "" {
-		t.Errorf("expected protoc-gen-go plugin version, got empty")
+	if len(parsed.Plugins["protoc-gen-go"]) != 1 || parsed.Plugins["protoc-gen-go"][0].Version == "" {
+		t.Fatalf("expected 1 protoc-gen-go plugin version, got: %v", parsed.Plugins["protoc-gen-go"])
+	}
+
+	// Verify re-running update-versions merges new versions while preserving older and gated entries.
+	latestGoPlugin := parsed.Plugins["protoc-gen-go"][0].Version
+	latestGRPCPlugin := parsed.Plugins["protoc-gen-go-grpc"][0].Version
+	parsed.Plugins["protoc-gen-go"] = []toolversions.Release{
+		{Version: latestGoPlugin, MinGoVersion: "go1.27.5"},
+		{Version: "v1.35.0"},
+	}
+	parsed.Plugins["protoc-gen-go-grpc"] = []toolversions.Release{
+		{Version: "v1.0.0", MinGoVersion: "go1.26.0"},
+	}
+	seeded, err := yaml.Marshal(&parsed)
+	if err != nil {
+		t.Fatalf("failed to marshal seeded versions.yaml: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(yamlDir, "versions.yaml"), seeded, 0644); err != nil {
+		t.Fatalf("failed to write seeded versions.yaml: %v", err)
+	}
+
+	if err := UpdateVersionsFile(ctx, tempRepo); err != nil {
+		t.Fatalf("second UpdateVersionsFile failed: %v", err)
+	}
+	rewritten, err := os.ReadFile(filepath.Join(yamlDir, "versions.yaml"))
+	if err != nil {
+		t.Fatalf("failed to read rewritten versions.yaml: %v", err)
+	}
+	mergedPlugins, err := parsePlugins(rewritten)
+	if err != nil {
+		t.Fatalf("failed to parse rewritten plugins: %v", err)
+	}
+	gotGoPlugins := mergedPlugins["protoc-gen-go"]
+	if len(gotGoPlugins) != 2 || gotGoPlugins[0].Version != latestGoPlugin || gotGoPlugins[0].MinGoVersion != "go1.27.5" || gotGoPlugins[1].Version != "v1.35.0" {
+		t.Errorf("unexpected merged protoc-gen-go releases: %+v", gotGoPlugins)
+	}
+	gotGRPCPlugins := mergedPlugins["protoc-gen-go-grpc"]
+	if len(gotGRPCPlugins) != 2 || gotGRPCPlugins[0].Version != latestGRPCPlugin || gotGRPCPlugins[1].Version != "v1.0.0" || gotGRPCPlugins[1].MinGoVersion != "go1.26.0" {
+		t.Errorf("unexpected merged protoc-gen-go-grpc releases: %+v", gotGRPCPlugins)
 	}
 }
 

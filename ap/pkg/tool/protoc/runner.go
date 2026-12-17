@@ -20,6 +20,9 @@ import (
 	"os"
 	"sort"
 	"strings"
+
+	gotool "github.com/gke-labs/gke-labs-infra/ap/pkg/tool/go"
+	toolversions "github.com/gke-labs/gke-labs-infra/ap/pkg/tool/versions"
 )
 
 // ProtocEnvironment holds resolved binary paths and environment settings for invoking protoc.
@@ -86,14 +89,43 @@ func DetectRequiredPlugins(args []string) []string {
 
 // PrepareProtoc downloads/caches the required protoc and plugins based on config and arguments,
 // and sets up an execution environment with plugins in PATH.
-func PrepareProtoc(ctx context.Context, cfg *Config, args []string) (*ProtocEnvironment, error) {
+func PrepareProtoc(ctx context.Context, cfg *Config, repoRoot string, args []string) (*ProtocEnvironment, error) {
+	return prepareProtoc(ctx, cfg, repoRoot, args, &parsedVersions)
+}
+
+func prepareProtoc(ctx context.Context, cfg *Config, repoRoot string, args []string, versions *versionsData) (*ProtocEnvironment, error) {
 	if cfg == nil {
 		cfg = DefaultConfig()
 	}
 
-	protocBin, includeDir, err := EnsureProtoc(ctx, cfg.Protoc)
+	var goVersion string
+	var goVersionLoaded bool
+	resolveGoVersion := func() (string, error) {
+		if !goVersionLoaded {
+			var err error
+			goVersion, err = gotool.NearestGoVersion(repoRoot)
+			if err != nil {
+				return "", err
+			}
+			goVersionLoaded = true
+		}
+		return goVersion, nil
+	}
+
+	protocVersion := cfg.Protoc
+	if protocVersion == "" || protocVersion == "latest" {
+		resolvedGoVersion, err := resolveGoVersion()
+		if err != nil {
+			return nil, err
+		}
+		if release := toolversions.Latest(versions.Protoc, resolvedGoVersion); release != nil {
+			protocVersion = release.Version
+		}
+	}
+
+	protocBin, includeDir, err := EnsureProtoc(ctx, protocVersion)
 	if err != nil {
-		return nil, fmt.Errorf("failed to prepare protoc %s: %w", cfg.Protoc, err)
+		return nil, fmt.Errorf("failed to prepare protoc %s: %w", protocVersion, err)
 	}
 
 	requiredPlugins := DetectRequiredPlugins(args)
@@ -105,8 +137,16 @@ func PrepareProtoc(ctx context.Context, cfg *Config, args []string) (*ProtocEnvi
 			shortName := strings.TrimPrefix(pluginName, "protoc-gen-")
 			ver = cfg.Plugins[shortName]
 		}
-		if ver == "" {
-			ver = "latest"
+		if ver == "" || ver == "latest" {
+			resolvedGoVersion, err := resolveGoVersion()
+			if err != nil {
+				return nil, err
+			}
+			if yamlVer, ok := versions.pluginVersion(pluginName, resolvedGoVersion); ok {
+				ver = yamlVer
+			} else {
+				ver = "latest"
+			}
 		}
 
 		binDir, err := EnsurePlugin(ctx, pluginName, ver, cfg.Plugins)
