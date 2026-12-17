@@ -30,6 +30,7 @@ import (
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/fileutils"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/scoped"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/fetch"
+	gotool "github.com/gke-labs/gke-labs-infra/ap/pkg/tool/go"
 )
 
 var (
@@ -148,7 +149,11 @@ func EnsureDocker(ctx context.Context, version string) (string, error) {
 
 	resolvedVer := strings.TrimPrefix(strings.TrimSpace(version), "v")
 	if resolvedVer == "" || resolvedVer == "latest" {
-		rel := LatestDocker()
+		goVersion, err := gotool.NearestGoVersion("")
+		if err != nil {
+			return "", err
+		}
+		rel := LatestDocker(goVersion)
 		if rel == nil {
 			return "", fmt.Errorf("no docker releases found in versions.yaml")
 		}
@@ -234,7 +239,11 @@ func EnsureDockerBuildx(ctx context.Context, version string) (string, error) {
 
 	normVer := strings.TrimSpace(version)
 	if normVer == "" || normVer == "latest" {
-		rel := LatestBuildx()
+		goVersion, err := gotool.NearestGoVersion("")
+		if err != nil {
+			return "", err
+		}
+		rel := LatestBuildx(goVersion)
 		if rel == nil {
 			return "", fmt.Errorf("no buildx releases found in versions.yaml")
 		}

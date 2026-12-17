@@ -177,3 +177,41 @@ func TestUpdate_PreservesExistingVersions(t *testing.T) {
 		t.Errorf("unexpected digests: go1.27.2=%q go1.27.0=%q", got[4].Assets["linux-amd64"], got[5].Assets["linux-amd64"])
 	}
 }
+
+func TestNearestGoVersion(t *testing.T) {
+	root := t.TempDir()
+	if got, err := NearestGoVersion(root); err != nil || got != "" {
+		t.Fatalf("outside module: NearestGoVersion = (%q, %v), want (\"\", nil)", got, err)
+	}
+
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/root\n\ngo 1.27.4\n\ntoolchain go1.27.5\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := NearestGoVersion(root); err != nil || got != "1.27.4" {
+		t.Fatalf("root go.mod: NearestGoVersion = (%q, %v), want (\"1.27.4\", nil)", got, err)
+	}
+
+	sub := filepath.Join(root, "sub", "pkg")
+	if err := os.MkdirAll(sub, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "sub", "go.mod"), []byte("module example.com/sub\n\ngo 1.26.2\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(sub)
+	if got, err := NearestGoVersion(root); err != nil || got != "1.26.2" {
+		t.Fatalf("nested go.mod: NearestGoVersion = (%q, %v), want (\"1.26.2\", nil)", got, err)
+	}
+
+	nestedNonGo := filepath.Join(root, "non-go")
+	if err := os.MkdirAll(nestedNonGo, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(nestedNonGo)
+	if got, err := NearestGoVersion(nestedNonGo); err != nil || got != "" {
+		t.Fatalf("nested repo without go.mod: NearestGoVersion = (%q, %v), want (\"\", nil)", got, err)
+	}
+	if got, err := NearestGoVersion(""); err != nil || got != "1.27.4" {
+		t.Fatalf("unbounded search: NearestGoVersion(\"\") = (%q, %v), want (\"1.27.4\", nil)", got, err)
+	}
+}

@@ -56,9 +56,10 @@ var parsedVersions = func() versionsData {
 	}
 }()
 
-// Latest returns the newest known protoc release from the table, or nil if empty.
-func Latest() *toolversions.Release {
-	return toolversions.Latest(parsedVersions.Protoc)
+// Latest returns the newest protoc release whose MinGoVersion gate is
+// satisfied by goVersion (or that is ungated), or nil if empty.
+func Latest(goVersion string) *toolversions.Release {
+	return toolversions.Latest(parsedVersions.Protoc, goVersion)
 }
 
 // Lookup finds a protoc release by version string (with or without 'v' prefix).

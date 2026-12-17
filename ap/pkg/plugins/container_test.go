@@ -1152,7 +1152,7 @@ case "$1" in
 esac
 `, stateDir)
 
-	dockerDir := filepath.Join(cacheDirectory, "tools", "docker", dockertool.LatestDocker().Version, "bin")
+	dockerDir := filepath.Join(cacheDirectory, "tools", "docker", dockertool.LatestDocker("").Version, "bin")
 	if err := os.MkdirAll(dockerDir, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -1160,7 +1160,7 @@ esac
 		t.Fatal(err)
 	}
 
-	buildxDir := filepath.Join(cacheDirectory, "tools", "docker-buildx", "v"+dockertool.LatestBuildx().Version, "bin")
+	buildxDir := filepath.Join(cacheDirectory, "tools", "docker-buildx", "v"+dockertool.LatestBuildx("").Version, "bin")
 	if err := os.MkdirAll(buildxDir, 0755); err != nil {
 		t.Fatal(err)
 	}

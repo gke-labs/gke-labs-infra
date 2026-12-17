@@ -101,8 +101,8 @@ func TestLoadConfig_Defaults(t *testing.T) {
 	if cfg == nil {
 		t.Fatal("expected non-nil config")
 	}
-	expectedDocker := LatestDocker().Version
-	expectedBuildx := LatestBuildx().Version
+	expectedDocker := LatestDocker("").Version
+	expectedBuildx := LatestBuildx("").Version
 	if cfg.Docker != expectedDocker {
 		t.Errorf("expected default docker %q, got %q", expectedDocker, cfg.Docker)
 	}

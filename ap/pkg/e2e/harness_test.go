@@ -54,7 +54,7 @@ func TestHarness_KubectlCommandPointsIntoCache(t *testing.T) {
 	t.Setenv("AP_CACHE_DIR", tempCache)
 
 	// Pre-populate cache so test runs without network requests
-	version := kubectl.Spec.LatestRelease().Version
+	version := kubectl.Spec.LatestRelease("").Version
 	binDir := filepath.Join(tempCache, "tools", "kubectl", version, "bin")
 	if err := os.MkdirAll(binDir, 0755); err != nil {
 		t.Fatal(err)

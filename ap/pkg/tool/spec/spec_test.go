@@ -150,8 +150,8 @@ func TestUpdate_PreservesExistingVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	existingData, err := yaml.Marshal(map[string][]toolversions.Release{"demo": {
-		{Version: "v1.2.0", Assets: map[string]string{"linux-amd64": "sha256:stale"}},
-		{Version: "v1.0.0", Assets: map[string]string{"linux-amd64": "sha256:older"}},
+		{Version: "v1.2.0", MinGoVersion: "go1.27.5", Assets: map[string]string{"linux-amd64": "sha256:stale"}},
+		{Version: "v1.0.0", MinGoVersion: "go1.26.0", Assets: map[string]string{"linux-amd64": "sha256:older"}},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -184,5 +184,60 @@ func TestUpdate_PreservesExistingVersions(t *testing.T) {
 	}
 	if got[4].Assets["linux-amd64"] != "sha256:v1.2.0" || got[5].Assets["linux-amd64"] != "sha256:older" {
 		t.Errorf("unexpected digests: v1.2.0=%q v1.0.0=%q", got[4].Assets["linux-amd64"], got[5].Assets["linux-amd64"])
+	}
+	if got[4].MinGoVersion != "go1.27.5" || got[5].MinGoVersion != "go1.26.0" {
+		t.Errorf("unexpected MinGoVersion: v1.2.0=%q v1.0.0=%q", got[4].MinGoVersion, got[5].MinGoVersion)
+	}
+}
+
+func TestGoVersionGatedDefault(t *testing.T) {
+	gatedSpec := &Spec{
+		Name:         "demo",
+		VersionsYAML: []byte("demo:\n  - version: v2.0.0\n    minGoVersion: go1.27.5\n    assets:\n      linux-amd64: sha256:2222\n  - version: v1.0.0\n    assets:\n      linux-amd64: sha256:1111\n"),
+	}
+
+	cacheDirectory := t.TempDir()
+	t.Setenv("AP_CACHE_DIR", cacheDirectory)
+	for _, version := range []string{"v1.0.0", "v2.0.0"} {
+		binaryPath := filepath.Join(cacheDirectory, "tools", "demo", version, "bin", gatedSpec.BinaryName())
+		if err := os.MkdirAll(filepath.Dir(binaryPath), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(binaryPath, []byte("#!/bin/sh\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct{ name, goMod, toolYAML, wantVersion string }{
+		{"older go ignores toolchain", "module m\n\ngo 1.27.4\n\ntoolchain go1.27.5\n", "", "v1.0.0"},
+		{"matching go selects gated", "module m\n\ngo 1.27.5\n", "", "v2.0.0"},
+		{"latest respects gate", "module m\n\ngo 1.27.4\n", "demo: latest\n", "v1.0.0"},
+		{"explicit pin bypasses gate", "module m\n\ngo 1.27.4\n", "demo: v2.0.0\n", "v2.0.0"},
+		{"outside go module", "", "", "v1.0.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			if tc.goMod != "" {
+				if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte(tc.goMod), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.toolYAML != "" {
+				if err := os.MkdirAll(filepath.Join(repo, ".ap"), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(repo, ".ap", "demo.yaml"), []byte(tc.toolYAML), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gotBinary, err := EnsureForRepo(t.Context(), gatedSpec, repo)
+			if err != nil {
+				t.Fatalf("EnsureForRepo failed: %v", err)
+			}
+			wantBinary := filepath.Join(cacheDirectory, "tools", "demo", tc.wantVersion, "bin", gatedSpec.BinaryName())
+			if gotBinary != wantBinary {
+				t.Errorf("EnsureForRepo() = %q, want %q", gotBinary, wantBinary)
+			}
+		})
 	}
 }

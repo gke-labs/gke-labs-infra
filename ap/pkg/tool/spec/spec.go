@@ -34,6 +34,7 @@ import (
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/scoped"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/fetch"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/github"
+	gotool "github.com/gke-labs/gke-labs-infra/ap/pkg/tool/go"
 	toolversions "github.com/gke-labs/gke-labs-infra/ap/pkg/tool/versions"
 	"gopkg.in/yaml.v3"
 )
@@ -427,13 +428,14 @@ func (s *Spec) Releases() ([]toolversions.Release, error) {
 	return releases, nil
 }
 
-// LatestRelease returns the newest known release from VersionsYAML, or nil if empty.
-func (s *Spec) LatestRelease() *toolversions.Release {
+// LatestRelease returns the newest release from VersionsYAML whose MinGoVersion
+// gate is satisfied by goVersion (or that has no MinGoVersion), or nil if empty.
+func (s *Spec) LatestRelease(goVersion string) *toolversions.Release {
 	releases, err := s.Releases()
 	if err != nil || len(releases) == 0 {
 		return nil
 	}
-	return toolversions.Latest(releases)
+	return toolversions.Latest(releases, goVersion)
 }
 
 // LookupRelease finds a release by version string.
@@ -457,14 +459,15 @@ func NormalizeTag(version string) string {
 // LoadConfig loads and validates the tool configuration from .ap/<spec.Name>.yaml in repoRoot.
 // If the configuration file does not exist, it returns "", nil.
 func LoadConfig(spec *Spec, repoRoot string) (string, error) {
-	if repoRoot == "" {
-		wd, err := os.Getwd()
+	configDirectory := repoRoot
+	if configDirectory == "" {
+		workingDirectory, err := os.Getwd()
 		if err != nil {
 			return "", err
 		}
-		repoRoot = wd
+		configDirectory = workingDirectory
 	}
-	configFile := filepath.Join(repoRoot, ".ap", spec.Name+".yaml")
+	configFile := filepath.Join(configDirectory, ".ap", spec.Name+".yaml")
 
 	data, err := os.ReadFile(configFile)
 	if err != nil {
@@ -495,12 +498,23 @@ func LoadConfig(spec *Spec, repoRoot string) (string, error) {
 	}
 
 	if version == "" || version == "latest" {
-		if release := spec.LatestRelease(); release != nil {
-			version = release.Version
+		if version, err = defaultVersion(spec, repoRoot); err != nil {
+			return "", err
 		}
 	}
 
 	return version, nil
+}
+
+func defaultVersion(spec *Spec, repoRoot string) (string, error) {
+	goVersion, err := gotool.NearestGoVersion(repoRoot)
+	if err != nil {
+		return "", err
+	}
+	if release := spec.LatestRelease(goVersion); release != nil {
+		return release.Version, nil
+	}
+	return "", nil
 }
 
 // LoadConfig loads and validates the tool configuration from .ap/<spec.Name>.yaml in repoRoot.
@@ -584,6 +598,11 @@ func EnsureForRepo(ctx context.Context, spec *Spec, repoRoot string) (string, er
 	if err != nil {
 		return "", err
 	}
+	if version == "" || version == "latest" {
+		if version, err = defaultVersion(spec, repoRoot); err != nil {
+			return "", err
+		}
+	}
 	return Ensure(ctx, spec, version)
 }
 
@@ -618,7 +637,11 @@ func ResolveRelease(ctx context.Context, spec *Spec, version string) (*ResolvedR
 
 	requestedVersion := strings.TrimSpace(version)
 	if requestedVersion == "" || requestedVersion == "latest" {
-		release := spec.LatestRelease()
+		goVersion, err := gotool.NearestGoVersion("")
+		if err != nil {
+			return nil, err
+		}
+		release := spec.LatestRelease(goVersion)
 		if release == nil {
 			return nil, fmt.Errorf("no %s releases found in versions.yaml", spec.Name)
 		}

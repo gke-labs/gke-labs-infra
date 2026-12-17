@@ -39,7 +39,7 @@ tools:
 		t.Fatalf("expected 2 releases, got %d", len(rels))
 	}
 
-	latest := Latest(rels)
+	latest := Latest(rels, "")
 	if latest == nil || latest.Version != "2.0.0" {
 		t.Fatalf("expected latest version 2.0.0, got %v", latest)
 	}
@@ -93,8 +93,53 @@ tools:
 }
 
 func TestLatest_Empty(t *testing.T) {
-	if got := Latest(nil); got != nil {
+	if got := Latest(nil, ""); got != nil {
 		t.Errorf("expected nil for empty slice, got %v", got)
+	}
+}
+
+func TestParse_MinGoVersion(t *testing.T) {
+	valid := []byte("tools:\n  - version: \"2.0.0\"\n    minGoVersion: \"go1.27.5\"\n")
+	rels, err := Parse(valid, "tools")
+	if err != nil {
+		t.Fatalf("unexpected error for valid minGoVersion: %v", err)
+	}
+	if rels[0].MinGoVersion != "go1.27.5" {
+		t.Errorf("got MinGoVersion %q, want go1.27.5", rels[0].MinGoVersion)
+	}
+	for _, bad := range []string{"1.27.5", "go1.27.5.1", "not-a-version"} {
+		data := []byte("tools:\n  - version: \"2.0.0\"\n    minGoVersion: \"" + bad + "\"\n")
+		if _, err := Parse(data, "tools"); err == nil {
+			t.Errorf("Parse accepted invalid minGoVersion %q", bad)
+		}
+	}
+}
+
+func TestLatest_MinGoVersion(t *testing.T) {
+	releases := []Release{
+		{Version: "3.0.0", MinGoVersion: "go1.28"},
+		{Version: "2.0.0", MinGoVersion: "go1.27.5"},
+		{Version: "1.0.0"},
+	}
+	for _, tc := range []struct{ goVersion, want string }{
+		{"", "1.0.0"},
+		{"invalid", "1.0.0"},
+		{"1.27.4", "1.0.0"},
+		{"1.27.5", "2.0.0"},
+		{"go1.27.5", "2.0.0"},
+		{"1.27.6", "2.0.0"},
+		{"1.28.0", "3.0.0"},
+	} {
+		if got := Latest(releases, tc.goVersion); got == nil || got.Version != tc.want {
+			t.Errorf("Latest(releases, %q) = %v, want %q", tc.goVersion, got, tc.want)
+		}
+	}
+
+	allGated := []Release{{Version: "2.0.0", MinGoVersion: "go1.28"}, {Version: "1.0.0", MinGoVersion: "go1.27.5"}}
+	for _, goVersion := range []string{"", "1.26.0"} {
+		if got := Latest(allGated, goVersion); got == nil || got.Version != "1.0.0" {
+			t.Errorf("Latest(allGated, %q) = %v, want fallback 1.0.0", goVersion, got)
+		}
 	}
 }
 
@@ -138,8 +183,8 @@ func TestSortNewestFirst(t *testing.T) {
 
 func TestMerge(t *testing.T) {
 	existing := []Release{
-		{Version: "v1.1.0", Assets: map[string]string{"linux-amd64": "sha256:old"}},
-		{Version: "v1.0.0", Assets: map[string]string{"linux-amd64": "sha256:kept"}},
+		{Version: "v1.1.0", MinGoVersion: "go1.27.5", Assets: map[string]string{"linux-amd64": "sha256:old"}},
+		{Version: "v1.0.0", MinGoVersion: "go1.26.0", Assets: map[string]string{"linux-amd64": "sha256:kept"}},
 	}
 	incoming := []Release{
 		{Version: "1.1.0", Assets: map[string]string{"linux-amd64": "sha256:refreshed"}},
@@ -159,8 +204,14 @@ func TestMerge(t *testing.T) {
 	if got[1].Assets["linux-amd64"] != "sha256:refreshed" {
 		t.Errorf("expected incoming digest to refresh existing entry, got %q", got[1].Assets["linux-amd64"])
 	}
+	if got[1].MinGoVersion != "go1.27.5" {
+		t.Errorf("expected refreshed entry to preserve MinGoVersion go1.27.5, got %q", got[1].MinGoVersion)
+	}
 	if got[2].Assets["linux-amd64"] != "sha256:kept" {
 		t.Errorf("expected older entry digest to be preserved, got %q", got[2].Assets["linux-amd64"])
+	}
+	if got[2].MinGoVersion != "go1.26.0" {
+		t.Errorf("expected older entry to preserve MinGoVersion go1.26.0, got %q", got[2].MinGoVersion)
 	}
 }
 

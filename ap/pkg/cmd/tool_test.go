@@ -135,7 +135,7 @@ func TestToolProtoc_ColdVersion_NoRequestToGitHubAPI(t *testing.T) {
 	if bt.called {
 		t.Fatal("cold ap tool protoc made a request to api.github.com")
 	}
-	wantVersion := protoc.Latest().Version
+	wantVersion := protoc.Latest("").Version
 	if !strings.Contains(output, wantVersion) {
 		t.Errorf("expected output to contain %s, got: %s", wantVersion, output)
 	}
@@ -483,7 +483,7 @@ func TestToolDocker_DefaultNewestVersion(t *testing.T) {
 	t.Chdir(tempDir)
 
 	// Pre-populate cache for newest docker
-	wantVersion := docker.LatestDocker().Version
+	wantVersion := docker.LatestDocker("").Version
 	dockerBinDir := filepath.Join(tempCache, "tools", "docker", wantVersion, "bin")
 	if err := os.MkdirAll(dockerBinDir, 0755); err != nil {
 		t.Fatal(err)
@@ -523,7 +523,7 @@ func TestToolDocker_BuildxRewrite(t *testing.T) {
 	t.Chdir(tempDir)
 
 	// Pre-populate cache for newest buildx
-	buildxBinDir := filepath.Join(tempCache, "tools", "docker-buildx", "v"+docker.LatestBuildx().Version, "bin")
+	buildxBinDir := filepath.Join(tempCache, "tools", "docker-buildx", "v"+docker.LatestBuildx("").Version, "bin")
 	if err := os.MkdirAll(buildxBinDir, 0755); err != nil {
 		t.Fatal(err)
 	}

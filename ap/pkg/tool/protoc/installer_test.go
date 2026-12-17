@@ -70,7 +70,7 @@ func TestEnsureProtoc_Resolution(t *testing.T) {
 	ctx := scoped.WithHTTPClient(t.Context(), &http.Client{Transport: &failTransport{}})
 
 	// 1. "latest" resolves to the newest table entry with no network
-	wantLatest := Latest().Version
+	wantLatest := Latest("").Version
 	ver, downloadURL, digest, err := resolveProtocRelease(ctx, "latest")
 	if err != nil {
 		t.Fatalf("resolveProtocRelease(latest) failed: %v", err)
