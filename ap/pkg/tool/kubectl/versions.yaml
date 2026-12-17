@@ -1,4 +1,11 @@
 kubectl:
+    - version: v1.38.0
+      assets:
+        darwin-amd64: sha256:6794699814a5bb1f461b8ce06b6c4edde128273810d683032be8a2a752496f68
+        darwin-arm64: sha256:6a684d35df8804a63611144380b918cbcc0874a316f0c41917fbb1c167b2b978
+        linux-amd64: sha256:1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd
+        linux-arm64: sha256:221b7e17e75568a6b65f8c73e8c2db5392784c0083328b83e9c80e603817eee0
+        windows-amd64: sha256:c3e0e4e867cb37aa0e84cb40d7a371701381d9d456798d5fa723dc3b440fbd63
     - version: v1.37.2
       assets:
         darwin-amd64: sha256:88379aff5c8111de6be0a394adffba2819e44cde269f3ab23cef76de1a48eaa8

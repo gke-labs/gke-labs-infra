@@ -1,4 +1,32 @@
 docker:
+    - version: 29.10.2
+      assets:
+        darwin-amd64: sha256:9c6e016313cca6e838e902a8506e3da2aed0ebcbe0f1d40ca483e65e5523a14d
+        darwin-arm64: sha256:d014808f55a299eb8f61c8c13c47fc673bf8092a92ff87c48b33dc975fe895f6
+        linux-amd64: sha256:6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9
+        linux-arm64: sha256:99b00c61e432feedd1c723fb95c9d8b639e7d46948d527346764f467611d205f
+        windows-amd64: sha256:3438bfa948dbdc580c02d2f8679589a3ff18876192ee5ec999275b27a67b54bf
+    - version: 29.10.1
+      assets:
+        darwin-amd64: sha256:3dc940c19679e254a9d03930af5fa03aeff14b35200b0d5945e1b018eba60e7f
+        darwin-arm64: sha256:c4fc3a3afe720b76a23d499a8f43d5b9774a09f7b85f1af75d9005b32a7b2cf4
+        linux-amd64: sha256:061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962
+        linux-arm64: sha256:a38c8a9ef6d17bce07499bfd3a3688542274769dc3b4f75c06ea2705fe65053e
+        windows-amd64: sha256:cda7ca0c5d7f7373ffbeec50d811de64c22efc43d2cbd10a2e4c95fdea3f4a09
+    - version: 29.10.0
+      assets:
+        darwin-amd64: sha256:18fd600a2fc0bc2e62f34f66b0fd717dc2a774aa533bf3cef98011b9d37e0459
+        darwin-arm64: sha256:84025e01f7716eb8bd1064c49a9d2b3a38547fa963983e81017c73ee8c5d540b
+        linux-amd64: sha256:7c1ebadc65c716cdc6d35fc78759ed0e4317debf43c21dd12f066f2006999def
+        linux-arm64: sha256:6e5159e8b5615e0c0c2954a2a1a2a12bc65f5d9b603595dba24a10cb367408cd
+        windows-amd64: sha256:bb894f67d85155e635ce71980fb2cf587e71dad8c41cc145c42a0de5160b6561
+    - version: 29.9.3
+      assets:
+        darwin-amd64: sha256:f7d8f835391cd0a8c676d9a8d2547f909da6a2d029595943b0ce8d5f169abe47
+        darwin-arm64: sha256:79145e169bca0b9571d02de8e1cd311a36e0e8fdb4599b6661a87b1bb3afbe13
+        linux-amd64: sha256:3fb5d1f13014c18cc54945bc177c58a9056a482dada031e17d12cf2e6922c973
+        linux-arm64: sha256:1b27fd739378ef938401e81ce5afb73b7ad7432d4f598814a9ff5f826bb464d2
+        windows-amd64: sha256:7c4ff7bbb31579046cd34dd8b91f7cbd3ab3482a1a85330170be726ef792d751
     - version: 29.9.2
       assets:
         darwin-amd64: sha256:089c3f618df88bdef4f1257d9d604499136a1ec5168b67d194c260acad2b522f
@@ -21,6 +49,27 @@ docker:
         linux-arm64: sha256:914f0aba14ef51dd76ef3f1f71a24e6bcf12d55bbb033289a0404988a2c3ab28
         windows-amd64: sha256:59d7d31a17090d6b6c040ad1385761544d022a9e8f08ea388b2032e3504abd24
 buildx:
+    - version: 0.39.1
+      assets:
+        darwin-amd64: sha256:52f6c18ba57d1d103aaaecd9c38087af124909c83aa8aa66fd6f130fc6c0619d
+        darwin-arm64: sha256:7a7f10602f0826d36b046e8db012b4cbfaa4ba56f9d2a5d374fe5bb7ae864fc4
+        linux-amd64: sha256:903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4
+        linux-arm64: sha256:05c88e0f9152825e609a1cdb391faf14d5f94d23d071eaecb87bae69d98da8b8
+        windows-amd64: sha256:4a665d2c71f6f87a42313cb8847b8e834e2dfb1626a1b57fcdbaacf41a6c8387
+    - version: 0.39.0
+      assets:
+        darwin-amd64: sha256:dda7fe88c8ac15ebc4fd57c452ee3ba44336967c74221a0b229b6cff68bec538
+        darwin-arm64: sha256:0190e4b9c85510974290f9a597e86c4d8200be782aeaa3df7d756ab4423d6b2d
+        linux-amd64: sha256:5fb31a097304fbf6dd4038649a0decf32c2b9510e4047acd7d68b9d700c46194
+        linux-arm64: sha256:722cdcdfdd6f3fb943fa1ba75102d057feb18ba72aab93b1b0a8cf2b2b48a25f
+        windows-amd64: sha256:b51a432f9013fe9b506e34df9eb4e3d2464350ddf792d579ce07f36cc57cb743
+    - version: 0.38.2
+      assets:
+        darwin-amd64: sha256:ad2418546e6d168a3e3b59fdf2a24997bc84263abeb4a5d9d0422cfe782743fc
+        darwin-arm64: sha256:81702e18713cfd495bfe594943fa57f470eda16c0653ae3de15cd411df273c41
+        linux-amd64: sha256:7992ec09413b80ff57ba4e081f56fc833d7bac1d5e71143c6c809e7e6065f6d6
+        linux-arm64: sha256:46c0f334772de3cb0b341cc415caf7339fb5cfc8b8438ebcb5a10e7f23800d36
+        windows-amd64: sha256:9a6aca9c84adda0391d1d98d8b74b49359cad1bcdadd196a0a5d7d5dc4cf15e0
     - version: 0.38.1
       assets:
         darwin-amd64: sha256:76e7a809cc98d34a4c1b7db23feac673def5b8dcdddd9e713ef26598689aa796
@@ -28,6 +77,13 @@ buildx:
         linux-amd64: sha256:e25d5cd675092bb5d1d03632fdc46cdf3fede7b514dc5f023a105e00d3ce5ad4
         linux-arm64: sha256:3b83b3731916ba433feccaaa689fe5bcdc81c641d92c8e6c2ea865dfa141c97a
         windows-amd64: sha256:fd2e18501910dd535ea3aa7f69010b3cfdfba0f47aa27674124554386dfa26f3
+    - version: 0.38.0
+      assets:
+        darwin-amd64: sha256:b123dc6fb51f88e47d37223938e2acd66edec73105459f65f19f15cc912ee559
+        darwin-arm64: sha256:85989b895add5f119c1ccf8eada2f6892fc33ccf16bd8917638eae404ef26344
+        linux-amd64: sha256:4fe4cc38adf48169132749b6ca22a990928db0118e3407584ee553723115d287
+        linux-arm64: sha256:38e890e1a162bfdbf32fbe91404991dc4fc28e55b0de901b34374a061bab4d2c
+        windows-amd64: sha256:b39784aed5b3f9b24d1971bbcbad8c8206033fa63ed4fea82c9141728fe0ea26
     - version: 0.21.1
       assets:
         darwin-amd64: sha256:2e8f454062d21f2bf877f5b364c22d00d6c3346fad5b810efd7e1ceb8eb264e4
