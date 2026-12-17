@@ -77,7 +77,8 @@ func ResolveVersion(dir, repoRoot string) (string, error) {
 // NearestGoVersion returns the go directive value (ignoring any toolchain
 // directive) from the nearest go.mod searching upwards from the current
 // working directory when it lies within repoRoot (or when repoRoot is empty),
-// or from repoRoot otherwise. Returns "" when no go.mod or go directive exists.
+// or from repoRoot otherwise. When repoRoot is non-empty, the search does not
+// cross above repoRoot. Returns "" when no matching go.mod or go directive exists.
 func NearestGoVersion(repoRoot string) (string, error) {
 	startDirectory := repoRoot
 	workingDirectory, err := os.Getwd()
@@ -98,6 +99,15 @@ func NearestGoVersion(repoRoot string) (string, error) {
 	goModPath, err := FindNearestGoMod(startDirectory)
 	if err != nil || goModPath == "" {
 		return "", err
+	}
+	if repoRoot != "" {
+		within, err := isWithinDirectory(repoRoot, filepath.Dir(goModPath))
+		if err != nil {
+			return "", err
+		}
+		if !within {
+			return "", nil
+		}
 	}
 	_, goVersion, err := ParseGoMod(goModPath)
 	if err != nil {

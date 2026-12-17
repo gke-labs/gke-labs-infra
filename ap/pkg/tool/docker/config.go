@@ -16,6 +16,7 @@ package docker
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/config"
@@ -47,7 +48,15 @@ func DefaultConfig(goVersion string) *Config {
 // LoadConfig loads and validates the docker configuration from .ap/docker.yaml in the specified directory.
 // If the configuration file does not exist, it returns nil, nil.
 func LoadConfig(root string) (*Config, error) {
-	configFile := filepath.Join(root, ".ap/docker.yaml")
+	configDirectory := root
+	if configDirectory == "" {
+		workingDirectory, err := os.Getwd()
+		if err != nil {
+			return nil, err
+		}
+		configDirectory = workingDirectory
+	}
+	configFile := filepath.Join(configDirectory, ".ap/docker.yaml")
 
 	var cfg Config
 	found, err := config.LoadYAML(configFile, &cfg)

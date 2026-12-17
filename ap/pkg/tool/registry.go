@@ -126,13 +126,15 @@ func loadToolConfig[T any](repoRoot string, load func(string) (*T, error), defau
 }
 
 func loadDockerConfig(repoRoot string) (*docker.Config, error) {
-	return loadToolConfig(repoRoot, docker.LoadConfig, func() (*docker.Config, error) {
-		goVersion, err := gotool.NearestGoVersion(repoRoot)
-		if err != nil {
-			return nil, err
-		}
-		return docker.DefaultConfig(goVersion), nil
-	})
+	cfg, err := docker.LoadConfig(repoRoot)
+	if err != nil || cfg != nil {
+		return cfg, err
+	}
+	goVersion, err := gotool.NearestGoVersion(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	return docker.DefaultConfig(goVersion), nil
 }
 
 func loadProtocConfig(repoRoot string) (*protoc.Config, error) {

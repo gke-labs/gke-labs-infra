@@ -459,14 +459,15 @@ func NormalizeTag(version string) string {
 // LoadConfig loads and validates the tool configuration from .ap/<spec.Name>.yaml in repoRoot.
 // If the configuration file does not exist, it returns "", nil.
 func LoadConfig(spec *Spec, repoRoot string) (string, error) {
-	if repoRoot == "" {
-		wd, err := os.Getwd()
+	configDirectory := repoRoot
+	if configDirectory == "" {
+		workingDirectory, err := os.Getwd()
 		if err != nil {
 			return "", err
 		}
-		repoRoot = wd
+		configDirectory = workingDirectory
 	}
-	configFile := filepath.Join(repoRoot, ".ap", spec.Name+".yaml")
+	configFile := filepath.Join(configDirectory, ".ap", spec.Name+".yaml")
 
 	data, err := os.ReadFile(configFile)
 	if err != nil {

@@ -202,4 +202,16 @@ func TestNearestGoVersion(t *testing.T) {
 	if got, err := NearestGoVersion(root); err != nil || got != "1.26.2" {
 		t.Fatalf("nested go.mod: NearestGoVersion = (%q, %v), want (\"1.26.2\", nil)", got, err)
 	}
+
+	nestedNonGo := filepath.Join(root, "non-go")
+	if err := os.MkdirAll(nestedNonGo, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(nestedNonGo)
+	if got, err := NearestGoVersion(nestedNonGo); err != nil || got != "" {
+		t.Fatalf("nested repo without go.mod: NearestGoVersion = (%q, %v), want (\"\", nil)", got, err)
+	}
+	if got, err := NearestGoVersion(""); err != nil || got != "1.27.4" {
+		t.Fatalf("unbounded search: NearestGoVersion(\"\") = (%q, %v), want (\"1.27.4\", nil)", got, err)
+	}
 }
