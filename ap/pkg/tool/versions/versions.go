@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"go/version"
 	"os"
 	"sort"
 	"strconv"
@@ -27,9 +28,12 @@ import (
 )
 
 // Release represents a known tool release and its per-platform asset digests.
+// MinGoVersion optionally gates default release selection on the nearest go.mod
+// go directive (for example "go1.27.5"); explicit version pins ignore it.
 type Release struct {
-	Version string            `yaml:"version"`
-	Assets  map[string]string `yaml:"assets"`
+	Version      string            `yaml:"version"`
+	MinGoVersion string            `yaml:"minGoVersion,omitempty"`
+	Assets       map[string]string `yaml:"assets"`
 }
 
 // Parse parses and strictly decodes the given section from YAML data into []Release.
@@ -56,6 +60,12 @@ func Parse(data []byte, section string) ([]Release, error) {
 		return nil, fmt.Errorf("failed to decode releases for section %q: %w", section, err)
 	}
 
+	for _, release := range releases {
+		if release.MinGoVersion != "" && !version.IsValid(release.MinGoVersion) {
+			return nil, fmt.Errorf("release %q in section %q has invalid minGoVersion %q", release.Version, section, release.MinGoVersion)
+		}
+	}
+
 	return releases, nil
 }
 
@@ -76,12 +86,27 @@ func ReadFile(path, section string) ([]Release, error) {
 	return releases, nil
 }
 
-// Latest returns the newest known release from the slice, or nil if empty.
-func Latest(releases []Release) *Release {
+// Latest returns the newest known release from the slice whose MinGoVersion
+// gate is satisfied by goVersion (or that has no MinGoVersion). When goVersion
+// is empty or invalid (for example outside a Go module), gated releases are
+// skipped and the newest ungated release is returned; if every release is gated
+// and none is satisfied, it falls back to the oldest release, or nil if empty.
+func Latest(releases []Release, goVersion string) *Release {
 	if len(releases) == 0 {
 		return nil
 	}
-	return &releases[0]
+	normalized := strings.TrimSpace(goVersion)
+	if normalized != "" && !strings.HasPrefix(normalized, "go") {
+		normalized = "go" + normalized
+	}
+	validGo := version.IsValid(normalized)
+	for i := range releases {
+		gate := releases[i].MinGoVersion
+		if gate == "" || (validGo && version.IsValid(gate) && version.Compare(normalized, gate) >= 0) {
+			return &releases[i]
+		}
+	}
+	return &releases[len(releases)-1]
 }
 
 func normalizeVersion(version string) string {
@@ -101,7 +126,8 @@ func Lookup(releases []Release, version string) (*Release, bool) {
 
 // Merge combines existing and incoming releases, matching versions with the
 // same normalization as Lookup. Incoming releases replace matching existing
-// entries while preserving all other existing releases, sorted newest first.
+// entries (preserving any existing MinGoVersion when the incoming entry leaves
+// it empty) while keeping all other existing releases, sorted newest first.
 func Merge(existing, incoming []Release) []Release {
 	merged := make([]Release, 0, len(existing)+len(incoming))
 	indexByVersion := make(map[string]int, len(existing)+len(incoming))
@@ -109,6 +135,9 @@ func Merge(existing, incoming []Release) []Release {
 		for _, release := range list {
 			key := normalizeVersion(release.Version)
 			if index, ok := indexByVersion[key]; ok {
+				if release.MinGoVersion == "" {
+					release.MinGoVersion = merged[index].MinGoVersion
+				}
 				merged[index] = release
 				continue
 			}

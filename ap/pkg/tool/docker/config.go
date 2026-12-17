@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/config"
+	gotool "github.com/gke-labs/gke-labs-infra/ap/pkg/tool/go"
 )
 
 // Config represents the docker and buildx configuration loaded from .ap/docker.yaml.
@@ -27,13 +28,14 @@ type Config struct {
 	Buildx string `json:"buildx"`
 }
 
-// DefaultConfig returns a Config with default docker and buildx versions from the table.
-func DefaultConfig() *Config {
+// DefaultConfig returns a Config with default docker and buildx versions from
+// the table for the given Go version.
+func DefaultConfig(goVersion string) *Config {
 	var dockerVer, buildxVer string
-	if rel := LatestDocker(); rel != nil {
+	if rel := LatestDocker(goVersion); rel != nil {
 		dockerVer = rel.Version
 	}
-	if rel := LatestBuildx(); rel != nil {
+	if rel := LatestBuildx(goVersion); rel != nil {
 		buildxVer = rel.Version
 	}
 	return &Config{
@@ -56,7 +58,14 @@ func LoadConfig(root string) (*Config, error) {
 		return nil, nil
 	}
 
-	if err := cfg.ApplyDefaultsAndValidate(); err != nil {
+	var goVersion string
+	if cfg.Docker == "" || cfg.Docker == "latest" || cfg.Buildx == "" || cfg.Buildx == "latest" {
+		goVersion, err = gotool.NearestGoVersion(root)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := cfg.ApplyDefaultsAndValidate(goVersion); err != nil {
 		return nil, fmt.Errorf("invalid %s: %w", configFile, err)
 	}
 
@@ -64,14 +73,14 @@ func LoadConfig(root string) (*Config, error) {
 }
 
 // ApplyDefaultsAndValidate fills in defaults and validates configuration fields.
-func (c *Config) ApplyDefaultsAndValidate() error {
+func (c *Config) ApplyDefaultsAndValidate(goVersion string) error {
 	if c.Docker == "" || c.Docker == "latest" {
-		if rel := LatestDocker(); rel != nil {
+		if rel := LatestDocker(goVersion); rel != nil {
 			c.Docker = rel.Version
 		}
 	}
 	if c.Buildx == "" || c.Buildx == "latest" {
-		if rel := LatestBuildx(); rel != nil {
+		if rel := LatestBuildx(goVersion); rel != nil {
 			c.Buildx = rel.Version
 		}
 	}

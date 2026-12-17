@@ -29,6 +29,7 @@ import (
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/scoped"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/fetch"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/github"
+	gotool "github.com/gke-labs/gke-labs-infra/ap/pkg/tool/go"
 )
 
 // KnownGoPlugins maps standard plugin names to their Go module paths.
@@ -178,7 +179,11 @@ func EnsureProtoc(ctx context.Context, version string) (protocBin string, includ
 func resolveProtocRelease(ctx context.Context, version string) (resolvedVer, downloadURL, expectedDigest string, err error) {
 	requestedVer := strings.TrimSpace(version)
 	if requestedVer == "" || requestedVer == "latest" {
-		rel := Latest()
+		goVersion, err := gotool.NearestGoVersion("")
+		if err != nil {
+			return "", "", "", err
+		}
+		rel := Latest(goVersion)
 		if rel == nil {
 			return "", "", "", fmt.Errorf("no protoc releases found in versions.yaml")
 		}

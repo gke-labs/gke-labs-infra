@@ -45,7 +45,7 @@ var (
 
 // LatestGo returns the newest known Go release from the table, or nil if empty.
 func LatestGo() *toolversions.Release {
-	return toolversions.Latest(parsedGoReleases)
+	return toolversions.Latest(parsedGoReleases, "")
 }
 
 // LookupGo finds a Go release by version string (with or without 'go' or 'v' prefix).

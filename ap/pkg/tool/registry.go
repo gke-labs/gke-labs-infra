@@ -106,7 +106,7 @@ func (t *Tool) Exec(ctx context.Context, repoRoot string, args []string) error {
 	return ExecProcess(inv)
 }
 
-func loadToolConfig[T any](repoRoot string, load func(string) (*T, error), defaultFn func() *T) (*T, error) {
+func loadToolConfig[T any](repoRoot string, load func(string) (*T, error), defaultFn func() (*T, error)) (*T, error) {
 	target := repoRoot
 	if target == "" {
 		wd, err := os.Getwd()
@@ -122,15 +122,36 @@ func loadToolConfig[T any](repoRoot string, load func(string) (*T, error), defau
 	if cfg != nil {
 		return cfg, nil
 	}
-	return defaultFn(), nil
+	return defaultFn()
 }
 
 func loadDockerConfig(repoRoot string) (*docker.Config, error) {
-	return loadToolConfig(repoRoot, docker.LoadConfig, docker.DefaultConfig)
+	return loadToolConfig(repoRoot, docker.LoadConfig, func() (*docker.Config, error) {
+		goVersion, err := gotool.NearestGoVersion(repoRoot)
+		if err != nil {
+			return nil, err
+		}
+		return docker.DefaultConfig(goVersion), nil
+	})
 }
 
 func loadProtocConfig(repoRoot string) (*protoc.Config, error) {
-	return loadToolConfig(repoRoot, protoc.LoadConfig, protoc.DefaultConfig)
+	cfg, err := loadToolConfig(repoRoot, protoc.LoadConfig, func() (*protoc.Config, error) {
+		return protoc.DefaultConfig(), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Protoc == "" || cfg.Protoc == "latest" {
+		goVersion, err := gotool.NearestGoVersion(repoRoot)
+		if err != nil {
+			return nil, err
+		}
+		if release := protoc.Latest(goVersion); release != nil {
+			cfg.Protoc = release.Version
+		}
+	}
+	return cfg, nil
 }
 
 var registry = []*Tool{

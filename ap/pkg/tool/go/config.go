@@ -74,6 +74,72 @@ func ResolveVersion(dir, repoRoot string) (string, error) {
 	return latest.Version, nil
 }
 
+// NearestGoVersion returns the go directive value (ignoring any toolchain
+// directive) from the nearest go.mod searching upwards from the current
+// working directory when it lies within repoRoot (or when repoRoot is empty),
+// or from repoRoot otherwise. Returns "" when no go.mod or go directive exists.
+func NearestGoVersion(repoRoot string) (string, error) {
+	startDirectory := repoRoot
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("failed to get current working directory: %w", err)
+	}
+	if repoRoot == "" {
+		startDirectory = workingDirectory
+	} else {
+		within, err := isWithinDirectory(repoRoot, workingDirectory)
+		if err != nil {
+			return "", err
+		}
+		if within {
+			startDirectory = workingDirectory
+		}
+	}
+	goModPath, err := FindNearestGoMod(startDirectory)
+	if err != nil || goModPath == "" {
+		return "", err
+	}
+	_, goVersion, err := ParseGoMod(goModPath)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse %s: %w", goModPath, err)
+	}
+	return goVersion, nil
+}
+
+func isWithinDirectory(root, directory string) (bool, error) {
+	canonicalRoot, err := canonicalPath(root)
+	if err != nil {
+		return false, err
+	}
+	canonicalDirectory, err := canonicalPath(directory)
+	if err != nil {
+		return false, err
+	}
+	if filepath.VolumeName(canonicalRoot) != filepath.VolumeName(canonicalDirectory) {
+		return false, nil
+	}
+	relative, err := filepath.Rel(canonicalRoot, canonicalDirectory)
+	if err != nil {
+		return false, err
+	}
+	return relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))), nil
+}
+
+func canonicalPath(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return absolute, nil
+		}
+		return "", err
+	}
+	return resolved, nil
+}
+
 // FindNearestGoMod searches upwards from startDir for the nearest go.mod file.
 // Returns the absolute path to go.mod, or "" if not found.
 func FindNearestGoMod(startDir string) (string, error) {

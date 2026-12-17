@@ -436,7 +436,7 @@ func TestSpec_ConfigLoad(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		expectedVer := kind.Spec.LatestRelease().Version
+		expectedVer := kind.Spec.LatestRelease("").Version
 		if ver != expectedVer {
 			t.Errorf("expected default version %q, got %q", expectedVer, ver)
 		}

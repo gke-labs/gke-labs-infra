@@ -50,9 +50,10 @@ var (
 	}()
 )
 
-// LatestDocker returns the newest known docker release from the table, or nil if empty.
-func LatestDocker() *toolversions.Release {
-	return toolversions.Latest(parsedDockerReleases)
+// LatestDocker returns the newest docker release whose MinGoVersion gate is
+// satisfied by goVersion (or that is ungated), or nil if empty.
+func LatestDocker(goVersion string) *toolversions.Release {
+	return toolversions.Latest(parsedDockerReleases, goVersion)
 }
 
 // LookupDocker finds a docker release by version string (with or without 'v' prefix).
@@ -60,9 +61,10 @@ func LookupDocker(version string) (*toolversions.Release, bool) {
 	return toolversions.Lookup(parsedDockerReleases, version)
 }
 
-// LatestBuildx returns the newest known buildx release from the table, or nil if empty.
-func LatestBuildx() *toolversions.Release {
-	return toolversions.Latest(parsedBuildxReleases)
+// LatestBuildx returns the newest buildx release whose MinGoVersion gate is
+// satisfied by goVersion (or that is ungated), or nil if empty.
+func LatestBuildx(goVersion string) *toolversions.Release {
+	return toolversions.Latest(parsedBuildxReleases, goVersion)
 }
 
 // LookupBuildx finds a buildx release by version string (with or without 'v' prefix).
