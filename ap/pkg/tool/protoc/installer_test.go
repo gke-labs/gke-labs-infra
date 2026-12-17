@@ -69,16 +69,17 @@ func (f *failTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func TestEnsureProtoc_Resolution(t *testing.T) {
 	ctx := scoped.WithHTTPClient(t.Context(), &http.Client{Transport: &failTransport{}})
 
-	// 1. "latest" resolves to table entry (36.2) with no network
+	// 1. "latest" resolves to the newest table entry with no network
+	wantLatest := Latest().Version
 	ver, downloadURL, digest, err := resolveProtocRelease(ctx, "latest")
 	if err != nil {
 		t.Fatalf("resolveProtocRelease(latest) failed: %v", err)
 	}
-	if ver != "36.2" {
-		t.Errorf("expected version 36.2, got %s", ver)
+	if ver != wantLatest {
+		t.Errorf("expected version %s, got %s", wantLatest, ver)
 	}
-	if !strings.Contains(downloadURL, "36.2") {
-		t.Errorf("expected download URL to contain 36.2, got %s", downloadURL)
+	if !strings.Contains(downloadURL, wantLatest) {
+		t.Errorf("expected download URL to contain %s, got %s", wantLatest, downloadURL)
 	}
 	if !strings.HasPrefix(digest, "sha256:") {
 		t.Errorf("expected digest with sha256: prefix, got %s", digest)

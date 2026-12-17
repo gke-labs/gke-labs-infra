@@ -27,7 +27,9 @@ import (
 
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/scoped"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool"
+	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/docker"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/kubectl"
+	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/protoc"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/spec"
 )
 
@@ -133,8 +135,9 @@ func TestToolProtoc_ColdVersion_NoRequestToGitHubAPI(t *testing.T) {
 	if bt.called {
 		t.Fatal("cold ap tool protoc made a request to api.github.com")
 	}
-	if !strings.Contains(output, "36.2") {
-		t.Errorf("expected output to contain 36.2, got: %s", output)
+	wantVersion := protoc.Latest().Version
+	if !strings.Contains(output, wantVersion) {
+		t.Errorf("expected output to contain %s, got: %s", wantVersion, output)
 	}
 }
 
@@ -479,8 +482,9 @@ func TestToolDocker_DefaultNewestVersion(t *testing.T) {
 	}
 	t.Chdir(tempDir)
 
-	// Pre-populate cache for newest docker (29.9.2)
-	dockerBinDir := filepath.Join(tempCache, "tools", "docker", "29.9.2", "bin")
+	// Pre-populate cache for newest docker
+	wantVersion := docker.LatestDocker().Version
+	dockerBinDir := filepath.Join(tempCache, "tools", "docker", wantVersion, "bin")
 	if err := os.MkdirAll(dockerBinDir, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -503,8 +507,8 @@ func TestToolDocker_DefaultNewestVersion(t *testing.T) {
 	if !strings.Contains(output, "[dry-run]") {
 		t.Errorf("expected output to contain [dry-run], got: %s", output)
 	}
-	if !strings.Contains(output, "29.9.2") {
-		t.Errorf("expected output to reference newest table version 29.9.2, got: %s", output)
+	if !strings.Contains(output, wantVersion) {
+		t.Errorf("expected output to reference newest table version %s, got: %s", wantVersion, output)
 	}
 }
 
@@ -518,8 +522,8 @@ func TestToolDocker_BuildxRewrite(t *testing.T) {
 	}
 	t.Chdir(tempDir)
 
-	// Pre-populate cache for buildx (0.38.1)
-	buildxBinDir := filepath.Join(tempCache, "tools", "docker-buildx", "v0.38.1", "bin")
+	// Pre-populate cache for newest buildx
+	buildxBinDir := filepath.Join(tempCache, "tools", "docker-buildx", "v"+docker.LatestBuildx().Version, "bin")
 	if err := os.MkdirAll(buildxBinDir, 0755); err != nil {
 		t.Fatal(err)
 	}
