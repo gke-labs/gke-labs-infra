@@ -244,6 +244,71 @@ func TestEnsurePlugin_Cached(t *testing.T) {
 	}
 }
 
+func TestPrepareProtoc_PluginGoVersionGating(t *testing.T) {
+	versions, err := parseVersions([]byte("protoc:\n  - version: \"37.0\"\n    assets: {}\nplugins:\n  protoc-gen-go:\n    - version: v1.37.0\n      minGoVersion: go1.27.5\n    - version: v1.36.12\n"))
+	if err != nil {
+		t.Fatalf("parseVersions failed: %v", err)
+	}
+
+	cacheDirectory := t.TempDir()
+	t.Setenv("AP_CACHE_DIR", cacheDirectory)
+	binSuffix := ""
+	if runtime.GOOS == "windows" {
+		binSuffix = ".exe"
+	}
+	for _, binary := range []string{
+		filepath.Join(cacheDirectory, "tools", "protoc", "37.0", "bin", "protoc"+binSuffix),
+		filepath.Join(cacheDirectory, "tools", "plugins", "protoc-gen-go", "v1.36.12", "bin", "protoc-gen-go"+binSuffix),
+		filepath.Join(cacheDirectory, "tools", "plugins", "protoc-gen-go", "v1.37.0", "bin", "protoc-gen-go"+binSuffix),
+	} {
+		if err := os.MkdirAll(filepath.Dir(binary), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(binary, []byte("#!/bin/sh\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct{ name, goMod, protoYAML, wantVersion string }{
+		{"older go ignores toolchain", "module m\n\ngo 1.27.4\n\ntoolchain go1.27.5\n", "", "v1.36.12"},
+		{"matching go selects gated", "module m\n\ngo 1.27.5\n", "", "v1.37.0"},
+		{"latest respects gate", "module m\n\ngo 1.27.4\n", "plugins:\n  protoc-gen-go: latest\n", "v1.36.12"},
+		{"short name latest respects gate", "module m\n\ngo 1.27.4\n", "plugins:\n  go: latest\n", "v1.36.12"},
+		{"explicit pin bypasses gate", "module m\n\ngo 1.27.4\n", "plugins:\n  protoc-gen-go: v1.37.0\n", "v1.37.0"},
+		{"short name pin bypasses gate", "module m\n\ngo 1.27.4\n", "plugins:\n  go: 1.37.0\n", "v1.37.0"},
+		{"outside go module", "", "", "v1.36.12"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			if tc.goMod != "" {
+				if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte(tc.goMod), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.protoYAML != "" {
+				if err := os.MkdirAll(filepath.Join(repo, ".ap"), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(repo, ".ap", "proto.yaml"), []byte(tc.protoYAML), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg, err := LoadConfig(repo)
+			if err != nil {
+				t.Fatalf("LoadConfig failed: %v", err)
+			}
+			env, err := prepareProtoc(t.Context(), cfg, repo, []string{"--go_out=."}, &versions)
+			if err != nil {
+				t.Fatalf("prepareProtoc failed: %v", err)
+			}
+			wantDir := filepath.Join(cacheDirectory, "tools", "plugins", "protoc-gen-go", tc.wantVersion, "bin")
+			if len(env.PluginBinDirs) != 1 || env.PluginBinDirs[0] != wantDir {
+				t.Errorf("PluginBinDirs = %v, want [%s]", env.PluginBinDirs, wantDir)
+			}
+		})
+	}
+}
+
 func TestEnsureProtoc_RealDownloadAndExecute(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping real download and execution in short mode")

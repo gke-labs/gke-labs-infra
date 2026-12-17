@@ -344,11 +344,17 @@ func EnsurePlugin(ctx context.Context, pluginName, requestedVer string, cfgPlugi
 	var targetVer string
 	if requestedVer != "" && requestedVer != "latest" {
 		targetVer = requestedVer
-	} else if yamlVer, ok := PluginVersion(normalizedName); ok {
-		targetVer = yamlVer
 	} else {
-		scoped.Log(ctx).Warn("plugin is not in versions.yaml; resolving @latest via go install; run 'ap tool update-versions' to pin it", "plugin", normalizedName)
-		targetVer = "latest"
+		goVersion, err := gotool.NearestGoVersion("")
+		if err != nil {
+			return "", err
+		}
+		if yamlVer, ok := PluginVersion(normalizedName, goVersion); ok {
+			targetVer = yamlVer
+		} else {
+			scoped.Log(ctx).Warn("plugin is not in versions.yaml; resolving @latest via go install; run 'ap tool update-versions' to pin it", "plugin", normalizedName)
+			targetVer = "latest"
+		}
 	}
 
 	// If a specific version is requested, check if it's already cached

@@ -253,7 +253,7 @@ var registry = []*Tool{
 			if err != nil {
 				return nil, err
 			}
-			env, err := protoc.PrepareProtoc(ctx, cfg, args)
+			env, err := protoc.PrepareProtoc(ctx, cfg, repoRoot, args)
 			if err != nil {
 				return nil, err
 			}
