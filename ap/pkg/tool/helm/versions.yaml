@@ -1,4 +1,10 @@
 helm:
+    - version: v4.3.3
+      assets:
+        darwin-amd64: sha256:5507653dc84c6df03802241446486777b421737ea15cf16f5bc59db8b31244fe
+        darwin-arm64: sha256:f9159afca8952e25e7fd4f9b74b07cb402b11a6c38c5366f930cfd2ef27f5462
+        linux-amd64: sha256:6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+        linux-arm64: sha256:4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637
     - version: v4.3.2
       assets:
         darwin-amd64: sha256:9e0068e9ae18c441d27388190ee7f53ae65eba44bfe910b40bdac44c4b51fa71

@@ -33,6 +33,7 @@ import (
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/plugins/stdio"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/sourcetree"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tasks"
+	dockertool "github.com/gke-labs/gke-labs-infra/ap/pkg/tool/docker"
 	"google.golang.org/grpc"
 )
 
@@ -1151,7 +1152,7 @@ case "$1" in
 esac
 `, stateDir)
 
-	dockerDir := filepath.Join(cacheDirectory, "tools", "docker", "29.9.2", "bin")
+	dockerDir := filepath.Join(cacheDirectory, "tools", "docker", dockertool.LatestDocker().Version, "bin")
 	if err := os.MkdirAll(dockerDir, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -1159,7 +1160,7 @@ esac
 		t.Fatal(err)
 	}
 
-	buildxDir := filepath.Join(cacheDirectory, "tools", "docker-buildx", "v0.38.1", "bin")
+	buildxDir := filepath.Join(cacheDirectory, "tools", "docker-buildx", "v"+dockertool.LatestBuildx().Version, "bin")
 	if err := os.MkdirAll(buildxDir, 0755); err != nil {
 		t.Fatal(err)
 	}

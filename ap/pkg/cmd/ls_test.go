@@ -23,6 +23,7 @@ import (
 
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/plugins"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/sourcetree"
+	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/docker"
 )
 
 func TestRunLs_ActivatedPlugin(t *testing.T) {
@@ -155,7 +156,7 @@ func main() {
 	}
 	t.Setenv("DEMO_PLUGIN_BIN", pluginBinary)
 
-	dockerBinDirectory := filepath.Join(cacheDirectory, "tools", "docker", "29.9.2", "bin")
+	dockerBinDirectory := filepath.Join(cacheDirectory, "tools", "docker", docker.LatestDocker().Version, "bin")
 	if err := os.MkdirAll(dockerBinDirectory, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +165,7 @@ func main() {
 	}
 	t.Setenv("PATH", dockerBinDirectory+string(filepath.ListSeparator)+os.Getenv("PATH"))
 
-	buildxBinDirectory := filepath.Join(cacheDirectory, "tools", "docker-buildx", "v0.38.1", "bin")
+	buildxBinDirectory := filepath.Join(cacheDirectory, "tools", "docker-buildx", "v"+docker.LatestBuildx().Version, "bin")
 	if err := os.MkdirAll(buildxBinDirectory, 0755); err != nil {
 		t.Fatal(err)
 	}
