@@ -1,0 +1,4 @@
+owner: gke-labs
+name: workspaces
+defaultRulesets:
+  - require-pr-reviews
