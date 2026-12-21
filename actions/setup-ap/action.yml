@@ -35,7 +35,7 @@ runs:
         set -euo pipefail
 
         if ! command -v go >/dev/null 2>&1; then
-          echo "::error::go is required on PATH; run actions/setup-go before setup-ap" >&2
+          echo "::error::go is required on PATH; run actions/setup-go before setup-ap"
           exit 1
         fi
 
@@ -59,10 +59,10 @@ runs:
             break
           fi
           if (( attempt >= max_attempts )); then
-            echo "::error::go install ${target} failed after ${max_attempts} attempts" >&2
+            echo "::error::go install ${target} failed after ${max_attempts} attempts"
             exit "${status}"
           fi
-          echo "::warning::go install ${target} failed (attempt ${attempt}/${max_attempts}); retrying in ${backoff}s..." >&2
+          echo "::warning::go install ${target} failed (attempt ${attempt}/${max_attempts}); retrying in ${backoff}s..."
           sleep "${backoff}"
           backoff=$(( backoff * 2 ))
           attempt=$(( attempt + 1 ))

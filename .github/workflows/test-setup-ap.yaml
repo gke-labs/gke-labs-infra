@@ -38,7 +38,7 @@ jobs:
         include:
           - name: local
             version: ./ap
-            expect: "Module: github.com/gke-labs/gke-labs-infra"
+            expect: ""
           - name: latest
             version: ""
             expect: "Version: v"
@@ -58,16 +58,17 @@ jobs:
 
       - name: Setup ap (default)
         if: matrix.version == ''
-        uses: $/actions/setup-ap
+        uses: ./actions/setup-ap
 
       - name: Setup ap
         if: matrix.version != ''
-        uses: $/actions/setup-ap
+        uses: ./actions/setup-ap
         with:
           version: ${{ matrix.version }}
 
       - name: Run ap bash script
         env:
+          CASE_NAME: ${{ matrix.name }}
           EXPECT: ${{ matrix.expect }}
         run: |
           set -euo pipefail
@@ -81,4 +82,8 @@ jobs:
           chmod +x "${script}"
           output="$("${script}")"
           echo "${output}"
-          grep -F -- "${EXPECT}" <<< "${output}"
+          expect="${EXPECT}"
+          if [[ "${CASE_NAME}" == "local" ]]; then
+            expect="Git SHA: $(git rev-parse HEAD)"
+          fi
+          grep -F -- "${expect}" <<< "${output}"
