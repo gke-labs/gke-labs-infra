@@ -1001,13 +1001,14 @@ type cancelOnWarnHandler struct {
 }
 
 func (h *cancelOnWarnHandler) Handle(ctx context.Context, record slog.Record) error {
-	if record.Level == slog.LevelWarn {
+	if record.Level == slog.LevelWarn && record.Message == "transient image build failure, retrying" {
 		h.cancel()
 	}
 	return h.Handler.Handle(ctx, record)
 }
 
 func TestDockerBuildTask_RetryTransientFailure(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "")
 	builders := []struct{ name, buildkitHost string }{
 		{"docker-buildx", ""},
 		{"buildctl", "tcp://127.0.0.1:1234"},

@@ -400,7 +400,10 @@ func (t *DockerBuildTask) runBuildCommand(ctx context.Context, scope *tasks.Task
 		if attempt >= len(backoffs) {
 			return layerCache{}, err
 		}
-		pattern := transientBuildFailurePattern(progressBuffer.String() + "\n" + stdoutBuffer.String())
+		pattern := transientBuildFailurePattern(progressBuffer.String())
+		if pattern == "" {
+			pattern = transientBuildFailurePattern(stdoutBuffer.String())
+		}
 		if pattern == "" {
 			return layerCache{}, err
 		}
