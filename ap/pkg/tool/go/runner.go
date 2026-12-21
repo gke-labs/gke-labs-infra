@@ -26,30 +26,33 @@ import (
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/fileutils"
 )
 
+// Env returns an environment derived from base with GOROOT set to goBinary's
+// install directory, GOTOOLCHAIN=local, and goBinary's directory prepended to PATH.
+func Env(base []string, goBinary string) []string {
+	installDir := filepath.Dir(filepath.Dir(goBinary))
+	filtered := make([]string, 0, len(base)+2)
+	for _, entry := range base {
+		if strings.HasPrefix(entry, "GOROOT=") || strings.HasPrefix(entry, "GOTOOLCHAIN=") {
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+	filtered = append(filtered, "GOROOT="+installDir, "GOTOOLCHAIN=local")
+	return fileutils.PrependPath(filtered, filepath.Dir(goBinary))
+}
+
 // RunGo executes the pinned Go binary with GOROOT set to the install directory and GOTOOLCHAIN=local.
 func RunGo(ctx context.Context, version string, args []string, stdout, stderr io.Writer, stdin io.Reader) error {
-	goBin, err := EnsureGo(ctx, version)
+	goBinary, err := EnsureGo(ctx, version)
 	if err != nil {
 		return fmt.Errorf("failed to prepare go: %w", err)
 	}
 
-	installDir := filepath.Dir(filepath.Dir(goBin))
+	command := exec.CommandContext(ctx, goBinary, args...)
+	command.Stdout = stdout
+	command.Stderr = stderr
+	command.Stdin = stdin
+	command.Env = Env(os.Environ(), goBinary)
 
-	cmd := exec.CommandContext(ctx, goBin, args...)
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	cmd.Stdin = stdin
-
-	env := os.Environ()
-	var filteredEnv []string
-	for _, e := range env {
-		if strings.HasPrefix(e, "GOROOT=") || strings.HasPrefix(e, "GOTOOLCHAIN=") {
-			continue
-		}
-		filteredEnv = append(filteredEnv, e)
-	}
-	filteredEnv = append(filteredEnv, "GOROOT="+installDir, "GOTOOLCHAIN=local")
-	cmd.Env = fileutils.PrependPath(filteredEnv, filepath.Dir(goBin))
-
-	return cmd.Run()
+	return command.Run()
 }

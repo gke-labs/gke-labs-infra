@@ -22,6 +22,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 
@@ -231,6 +232,32 @@ func (s *TaskContext) Tool(ctx context.Context, name string) (string, error) {
 	return bin, nil
 }
 
+// PrepareTool prepares an invocation for the named tool scoped to targetDir.
+// If the tool binary was pre-seeded via WithTool, it returns an invocation for that binary directly.
+func (s *TaskContext) PrepareTool(ctx context.Context, name, targetDir string, args []string) (*tool.Invocation, error) {
+	toolResolveMu.Lock()
+	preseeded, ok := s.tools[name]
+	toolResolveMu.Unlock()
+	if ok {
+		return &tool.Invocation{
+			Binary: preseeded,
+			Args:   args,
+		}, nil
+	}
+	t, ok := tool.Lookup(name)
+	if !ok {
+		return nil, fmt.Errorf("unknown tool %q", name)
+	}
+	root := s.repoRoot
+	if root == "" {
+		root = s.dir
+	}
+	if t.PrepareInDir != nil {
+		return t.PrepareInDir(ctx, root, targetDir, args)
+	}
+	return t.Prepare(ctx, root, args)
+}
+
 // ScriptEnv returns an environment slice with the tool bin directory prepended to PATH,
 // populated once per task context using tool.ScriptEnv and memoized.
 func (s *TaskContext) ScriptEnv(ctx context.Context) ([]string, error) {
@@ -254,6 +281,7 @@ type Command struct {
 	Args                  []string
 	Dir                   string
 	Env                   []string
+	FullEnv               []string // Complete environment; when set, used directly instead of appending to os.Environ().
 	MachineReadableStdout bool
 }
 
@@ -295,7 +323,9 @@ func (s *TaskContext) RunCommand(ctx context.Context, cmd Command) (*CommandResu
 
 	execCommand := exec.CommandContext(ctx, cmd.Program, cmd.Args...)
 	execCommand.Dir = cmd.Dir
-	if len(cmd.Env) > 0 {
+	if len(cmd.FullEnv) > 0 {
+		execCommand.Env = append(slices.Clone(cmd.FullEnv), cmd.Env...)
+	} else if len(cmd.Env) > 0 {
 		execCommand.Env = append(os.Environ(), cmd.Env...)
 	}
 	execCommand.Stdout = stdoutDestination
