@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -33,6 +34,7 @@ const (
 	userAgent         = "gke-labs-ap"
 	maxAttempts       = 4
 	initialRetryDelay = 1 * time.Second
+	maxRetryAfter     = 60 * time.Second
 )
 
 // Download downloads a file from downloadURL to a temporary file in dir, verifying its SHA-256 digest
@@ -52,11 +54,15 @@ func Download(ctx context.Context, downloadURL, expectedDigest, dir string) (str
 		hasher := sha256.New()
 		_, copyErr := io.Copy(io.MultiWriter(tempFile, hasher), body)
 		closeErr := tempFile.Close()
-		if copyErr != nil || closeErr != nil {
-			removeTempFile(ctx, tempFile.Name())
-			if copyErr != nil {
-				return true, fmt.Errorf("failed writing downloaded file: %w", copyErr)
+		if copyErr != nil {
+			if closeErr != nil {
+				scoped.Log(ctx).Fine("failed to close temporary file", "path", tempFile.Name(), "error", closeErr)
 			}
+			removeTempFile(ctx, tempFile.Name())
+			return true, fmt.Errorf("failed writing downloaded file: %w", copyErr)
+		}
+		if closeErr != nil {
+			removeTempFile(ctx, tempFile.Name())
 			return false, fmt.Errorf("failed closing downloaded file: %w", closeErr)
 		}
 		tempPath = tempFile.Name()
@@ -156,10 +162,8 @@ func fetchAttempt(ctx context.Context, downloadURL string, defaultDelay time.Dur
 		if !retryable {
 			return 0, false, statusErr
 		}
-		if retryAfter, ok := parseRetryAfter(ctx, response.Header.Get("Retry-After")); ok {
-			return retryAfter, true, statusErr
-		}
-		return defaultDelay, true, statusErr
+		delay, ok := retryDelay(ctx, response.Header.Get("Retry-After"), defaultDelay)
+		return delay, ok, statusErr
 	}
 
 	if retryable, err := consume(response.Body); err != nil {
@@ -168,18 +172,30 @@ func fetchAttempt(ctx context.Context, downloadURL string, defaultDelay time.Dur
 	return 0, false, nil
 }
 
-func parseRetryAfter(ctx context.Context, header string) (time.Duration, bool) {
+func retryDelay(ctx context.Context, header string, defaultDelay time.Duration) (time.Duration, bool) {
 	value := strings.TrimSpace(header)
 	if value == "" {
-		return 0, false
+		return defaultDelay, true
 	}
-	if seconds, err := strconv.Atoi(value); err == nil && seconds >= 0 {
+	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
+		if seconds < 0 {
+			return defaultDelay, true
+		}
+		if seconds > int64(maxRetryAfter/time.Second) {
+			return 0, false
+		}
 		return time.Duration(seconds) * time.Second, true
+	} else if errors.Is(err, strconv.ErrRange) && !strings.HasPrefix(value, "-") {
+		return 0, false
 	}
 	retryAt, err := http.ParseTime(value)
 	if err != nil {
 		scoped.Log(ctx).Fine("failed to parse Retry-After header", "header", value, "error", err)
+		return defaultDelay, true
+	}
+	delay := max(0, retryAt.Sub(scoped.Now(ctx)))
+	if delay > maxRetryAfter {
 		return 0, false
 	}
-	return max(0, retryAt.Sub(scoped.Now(ctx))), true
+	return delay, true
 }

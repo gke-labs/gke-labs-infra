@@ -197,6 +197,9 @@ func TestFetch_Retry(t *testing.T) {
 				w.Header().Set("Content-Length", "100")
 				w.WriteHeader(http.StatusOK)
 				_, _ = w.Write([]byte("partial"))
+				if flusher, ok := w.(http.Flusher); ok {
+					flusher.Flush()
+				}
 				if hijacker, ok := w.(http.Hijacker); ok {
 					if conn, _, err := hijacker.Hijack(); err == nil {
 						_ = conn.Close()
@@ -215,6 +218,27 @@ func TestFetch_Retry(t *testing.T) {
 			}
 			assertDirFileCount(t, tempDir, 1)
 		})
+	})
+
+	t.Run("Download fails fast on oversized Retry-After", func(t *testing.T) {
+		for _, header := range []string{"3600", "9223372036854775807", "99999999999999999999999", fixedNow.Add(2 * time.Hour).Format(http.TimeFormat)} {
+			var attempts atomic.Int32
+			withSyncServer(t, func(w http.ResponseWriter, r *http.Request) {
+				attempts.Add(1)
+				w.Header().Set("Retry-After", header)
+				w.WriteHeader(http.StatusTooManyRequests)
+			}, func(t *testing.T, ctx context.Context, serverURL string) {
+				ctx = scoped.WithNow(ctx, func() time.Time { return fixedNow })
+				tempDir := t.TempDir()
+				if _, err := Download(ctx, serverURL, "", tempDir); err == nil || !strings.Contains(err.Error(), "HTTP status 429") {
+					t.Fatalf("Retry-After %q: error = %v, want HTTP status 429", header, err)
+				}
+				if attempts.Load() != 1 {
+					t.Errorf("Retry-After %q: attempts = %d, want 1", header, attempts.Load())
+				}
+				assertDirFileCount(t, tempDir, 0)
+			})
+		}
 	})
 
 	t.Run("Download exhausts persistent 618 without leaking temp files", func(t *testing.T) {
