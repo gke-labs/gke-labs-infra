@@ -15,7 +15,11 @@
 package images
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +31,7 @@ import (
 
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/config"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/k8s"
+	"github.com/gke-labs/gke-labs-infra/ap/pkg/scoped"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/sourcetree"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tasks"
 	"github.com/google/go-containerregistry/pkg/v1/empty"
@@ -961,4 +966,130 @@ func TestDockerBuildTask_ConcurrentRef(t *testing.T) {
 	entered.Wait()
 	close(barrier)
 	wg.Wait()
+}
+
+func TestTransientBuildFailurePattern(t *testing.T) {
+	tests := []struct {
+		name, output, want string
+	}{
+		{"http2 internal error", "go: reading https://proxy.golang.org/...: stream error: stream ID 45; INTERNAL_ERROR; received from peer", "internal_error; received from peer"},
+		{"tls handshake timeout", `Get "https://proxy.golang.org/...": net/http: TLS handshake timeout`, "tls handshake timeout"},
+		{"io timeout", "dial tcp 142.250.80.49:443: i/o timeout", "i/o timeout"},
+		{"connection reset", "read tcp 10.0.0.1:443: connection reset by peer", "connection reset by peer"},
+		{"unexpected eof", "failed to copy: httpReadSeeker: failed open: unexpected EOF", "unexpected eof"},
+		{"http 502", "ERROR: failed to solve: HTTP 502", "http 502"},
+		{"apt 503 double space", "Err:1 http://deb.debian.org/debian bookworm InRelease\n  503  Service Unavailable", "503 service unavailable"},
+		{"http 504", "ERROR: failed to solve: HTTP 504", "http 504"},
+		{"registry 429", "unexpected status from HEAD request: 429 Too Many Requests", "429 too many requests"},
+		{"go compile error", "./main.go:42:10: undefined: foo", ""},
+		{"go syntax unexpected eof", "./main.go:502:1: syntax error: unexpected EOF, expecting }", ""},
+		{"python syntax unexpected eof", "SyntaxError: unexpected EOF while parsing", ""},
+		{"compile error line 503", "pkg/server.go:503:5: cannot use value as string", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := transientBuildFailurePattern(tt.output); got != tt.want {
+				t.Errorf("transientBuildFailurePattern() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+type cancelOnWarnHandler struct {
+	slog.Handler
+	cancel context.CancelFunc
+}
+
+func (h *cancelOnWarnHandler) Handle(ctx context.Context, record slog.Record) error {
+	if record.Level == slog.LevelWarn {
+		h.cancel()
+	}
+	return h.Handler.Handle(ctx, record)
+}
+
+func TestDockerBuildTask_RetryTransientFailure(t *testing.T) {
+	builders := []struct{ name, buildkitHost string }{
+		{"docker-buildx", ""},
+		{"buildctl", "tcp://127.0.0.1:1234"},
+	}
+	cases := []struct {
+		name          string
+		failUntil     int
+		stderrLine    string
+		backoffs      []time.Duration
+		cancelOnWarn  bool
+		wantAttempts  int
+		wantRetryLogs int
+		wantErr       bool
+		wantErrIs     error
+	}{
+		{"retries transient then succeeds", 1, "stream error: stream ID 7; INTERNAL_ERROR; received from peer", []time.Duration{0, 0}, false, 2, 1, false, nil},
+		{"exhausts attempts on persistent transient", 10, "net/http: TLS handshake timeout", []time.Duration{0, 0}, false, 3, 2, true, nil},
+		{"fails immediately on compile error", 10, "./main.go:42:10: undefined: foo", []time.Duration{0, 0}, false, 1, 0, true, nil},
+		{"aborts retry backoff on cancel", 10, "dial tcp 142.250.80.49:443: i/o timeout", []time.Duration{time.Hour}, true, 1, 1, true, context.Canceled},
+	}
+
+	for _, builder := range builders {
+		for _, testCase := range cases {
+			t.Run(builder.name+"/"+testCase.name, func(t *testing.T) {
+				root := t.TempDir()
+				tree, err := sourcetree.Open(t.Context(), root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				scope := tasks.NewTaskContext(root, root, tree).
+					WithOutput(io.Discard, io.Discard).
+					WithTool("docker-buildx", "docker-buildx").
+					WithTool("docker", "docker").
+					WithTool("buildctl", "buildctl")
+
+				originalExec := execCommandContext
+				defer func() { execCommandContext = originalExec }()
+
+				var attempts int
+				execCommandContext = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+					if len(args) > 0 && args[0] == "build" {
+						attempts++
+						if attempts <= testCase.failUntil {
+							return exec.CommandContext(ctx, "sh", "-c", `printf "%s\n" "$1" >&2; exit 1`, "_", testCase.stderrLine)
+						}
+					}
+					return exec.CommandContext(ctx, "true")
+				}
+
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+
+				var logBuffer bytes.Buffer
+				handler := tasks.NewHandler(&logBuffer)
+				if testCase.cancelOnWarn {
+					handler = &cancelOnWarnHandler{Handler: handler, cancel: cancel}
+				}
+				ctx = scoped.WithLog(ctx, scoped.NewLogger(handler))
+
+				task := &DockerBuildTask{
+					ImageName:     "test-img",
+					Dockerfile:    "images/test-img/Dockerfile",
+					Root:          root,
+					BuildkitHost:  builder.buildkitHost,
+					Naming:        ImageNaming{Prefix: "gcr.io/my-org", Tag: "v1"},
+					retryBackoffs: testCase.backoffs,
+				}
+
+				err = task.Run(ctx, scope)
+				if (err != nil) != testCase.wantErr {
+					t.Fatalf("err = %v, wantErr = %v", err, testCase.wantErr)
+				}
+				if testCase.wantErrIs != nil && !errors.Is(err, testCase.wantErrIs) {
+					t.Errorf("err = %v, want errors.Is(_, %v)", err, testCase.wantErrIs)
+				}
+				if attempts != testCase.wantAttempts {
+					t.Errorf("attempts = %d, want %d", attempts, testCase.wantAttempts)
+				}
+				if got := strings.Count(logBuffer.String(), "transient image build failure, retrying"); got != testCase.wantRetryLogs {
+					t.Errorf("retry log count = %d, want %d; logs:\n%s", got, testCase.wantRetryLogs, logBuffer.String())
+				}
+			})
+		}
+	}
 }

@@ -75,17 +75,18 @@ func FullImageName(imagePrefix, imageName, tag string) string {
 
 // DockerBuildTask represents a task to build a single docker image.
 type DockerBuildTask struct {
-	ImageName    string
-	Dockerfile   string
-	Root         string
-	Push         bool
-	BuildkitHost string
-	DockerBin    string
-	BuildxBin    string
-	Naming       ImageNaming
-	Cluster      k8s.KubeCluster
-	Quiet        bool
-	Load         bool
+	ImageName     string
+	Dockerfile    string
+	Root          string
+	Push          bool
+	BuildkitHost  string
+	DockerBin     string
+	BuildxBin     string
+	Naming        ImageNaming
+	Cluster       k8s.KubeCluster
+	Quiet         bool
+	Load          bool
+	retryBackoffs []time.Duration
 }
 
 func (t *DockerBuildTask) Run(ctx context.Context, scope *tasks.TaskContext) error {
@@ -330,6 +331,95 @@ type buildctlInvocation struct {
 	extraPathDirectory string
 }
 
+var transientBuildErrorPatterns = []string{
+	"internal_error; received from peer",
+	"tls handshake timeout",
+	"i/o timeout",
+	"connection reset by peer",
+	"temporary failure resolving",
+	"econnreset",
+	"etimedout",
+	"http 502",
+	"http 503",
+	"http 504",
+	"http 429",
+	"502 bad gateway",
+	"503 service unavailable",
+	"504 gateway timeout",
+	"504 gateway time-out",
+	"429 too many requests",
+}
+
+func defaultBuildRetryBackoffs() []time.Duration {
+	return []time.Duration{5 * time.Second, 15 * time.Second}
+}
+
+func transientBuildFailurePattern(output string) string {
+	for _, line := range strings.Split(output, "\n") {
+		normalized := strings.Join(strings.Fields(strings.ToLower(line)), " ")
+		if normalized == "" {
+			continue
+		}
+		for _, pattern := range transientBuildErrorPatterns {
+			if strings.Contains(normalized, pattern) {
+				return pattern
+			}
+		}
+		// Exclude compiler/parser syntax errors that report "unexpected EOF".
+		if strings.Contains(normalized, "unexpected eof") &&
+			!strings.Contains(normalized, "syntax error") &&
+			!strings.Contains(normalized, "syntaxerror") {
+			return "unexpected eof"
+		}
+	}
+	return ""
+}
+
+func (t *DockerBuildTask) runBuildCommand(ctx context.Context, scope *tasks.TaskContext, builder, root, binary string, environment []string, buildArgs func() (layerCache, []string), progressBuffer *bytes.Buffer) (layerCache, error) {
+	backoffs := t.retryBackoffs
+	if backoffs == nil {
+		backoffs = defaultBuildRetryBackoffs()
+	}
+	for attempt := 0; ; attempt++ {
+		cache, args := buildArgs()
+		progressBuffer.Reset()
+		var stdoutBuffer bytes.Buffer
+		command := execCommandContext(ctx, binary, args...)
+		command.Dir = root
+		command.Stdout = io.MultiWriter(scope.Stdout(), &stdoutBuffer)
+		command.Stderr = io.MultiWriter(scope.Stderr(), progressBuffer)
+		command.Env = environment
+		err := command.Run()
+		if err == nil {
+			return cache, nil
+		}
+		cache.cleanup(ctx)
+		if ctx.Err() != nil {
+			return layerCache{}, ctx.Err()
+		}
+		if attempt >= len(backoffs) {
+			return layerCache{}, err
+		}
+		pattern := transientBuildFailurePattern(progressBuffer.String() + "\n" + stdoutBuffer.String())
+		if pattern == "" {
+			return layerCache{}, err
+		}
+		wait := backoffs[attempt]
+		scoped.Log(ctx).Warn("transient image build failure, retrying",
+			"image", t.ImageName, "builder", builder, "attempt", attempt+1, "maxAttempts", len(backoffs)+1,
+			"pattern", pattern, "wait", wait, "error", err)
+		if wait > 0 {
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return layerCache{}, ctx.Err()
+			case <-timer.C:
+			}
+		}
+	}
+}
+
 func (t *DockerBuildTask) runBuildctl(ctx context.Context, scope *tasks.TaskContext, root, relDockerfilePath string, invocation buildctlInvocation, naming ImageNaming, platforms []string) error {
 	buildctlBinary, err := scope.Tool(ctx, "buildctl")
 	if err != nil {
@@ -362,24 +452,18 @@ func (t *DockerBuildTask) runBuildctl(ctx context.Context, scope *tasks.TaskCont
 		buildctlArgs = append(buildctlArgs, "--opt", "platform="+strings.Join(platforms, ","))
 	}
 
-	cache := setupLayerCache(ctx, t.ImageName, filepath.Join(root, relDockerfilePath))
-	buildctlArgs = cache.applyBuildctlArgs(buildctlArgs)
-
-	var progressBuffer bytes.Buffer
-
-	command := execCommandContext(ctx, buildctlBinary, buildctlArgs...)
-	command.Dir = root
-	command.Stdout = scope.Stdout()
-	command.Stderr = io.MultiWriter(scope.Stderr(), &progressBuffer)
-
 	environment := fileutils.PrependPath(os.Environ(), filepath.Dir(buildctlBinary))
 	if invocation.extraPathDirectory != "" {
 		environment = fileutils.PrependPath(environment, invocation.extraPathDirectory)
 	}
-	command.Env = append(environment, "BUILDKIT_HOST="+invocation.address)
+	environment = append(environment, "BUILDKIT_HOST="+invocation.address)
 
-	if err := command.Run(); err != nil {
-		cache.cleanup(ctx)
+	var progressBuffer bytes.Buffer
+	cache, err := t.runBuildCommand(ctx, scope, invocation.description, root, buildctlBinary, environment, func() (layerCache, []string) {
+		cache := setupLayerCache(ctx, t.ImageName, filepath.Join(root, relDockerfilePath))
+		return cache, cache.applyBuildctlArgs(append([]string(nil), buildctlArgs...))
+	}, &progressBuffer)
+	if err != nil {
 		return fmt.Errorf("buildctl build failed for %s: %w", t.ImageName, err)
 	}
 
@@ -509,18 +593,15 @@ func (t *DockerBuildTask) runDocker(ctx context.Context, scope *tasks.TaskContex
 			args = append(args, "--platform", platforms[0])
 		}
 	}
-	cache := setupLayerCache(ctx, t.ImageName, filepath.Join(root, relDockerfilePath))
-	args = cache.applyDockerArgs(args)
-	args = append(args, ".")
 
 	var progressBuffer bytes.Buffer
-	cmd := execCommandContext(ctx, buildxBin, args...)
-	cmd.Dir = root
-	cmd.Stdout = scope.Stdout()
-	cmd.Stderr = cache.wireStderr(scope, &progressBuffer)
-	cmd.Env = fileutils.PrependPath(os.Environ(), filepath.Dir(buildxBin))
-	if err := cmd.Run(); err != nil {
-		cache.cleanup(ctx)
+	environment := fileutils.PrependPath(os.Environ(), filepath.Dir(buildxBin))
+	cache, err := t.runBuildCommand(ctx, scope, "docker", root, buildxBin, environment, func() (layerCache, []string) {
+		cache := setupLayerCache(ctx, t.ImageName, filepath.Join(root, relDockerfilePath))
+		attemptArgs := cache.applyDockerArgs(append([]string(nil), args...))
+		return cache, append(attemptArgs, ".")
+	}, &progressBuffer)
+	if err != nil {
 		return fmt.Errorf("docker build failed for %s: %w", t.ImageName, err)
 	}
 
