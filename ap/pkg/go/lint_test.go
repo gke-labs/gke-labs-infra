@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -1389,5 +1390,75 @@ func TestLintTasks_ProtoCloneGoVersion(t *testing.T) {
 				t.Errorf("protoclone mode = %v, want %v", got, tt.wantMode)
 			}
 		})
+	}
+}
+
+func TestGovulncheckTask_RunsManagedTool(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake govulncheck binary is not supported on Windows")
+	}
+
+	cacheDir := t.TempDir()
+	t.Setenv("AP_CACHE_DIR", cacheDir)
+	t.Setenv("GOROOT", "/wrong/goroot")
+	t.Setenv("GOTOOLCHAIN", "auto")
+
+	moduleDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(moduleDir, ".ap"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(moduleDir, "go.mod"), []byte("module example.com/test\n\ntoolchain go1.27.3\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(moduleDir, ".ap", "govulncheck.yaml"), []byte("govulncheck: \"v1.10.0\"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	goInstallDir := filepath.Join(cacheDir, "tools", "go", "go1.27.3")
+	goBinDir := filepath.Join(goInstallDir, "bin")
+	if err := os.MkdirAll(goBinDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(goBinDir, "go"), []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	captureFile := filepath.Join(t.TempDir(), "capture.txt")
+	vulnBinDir := filepath.Join(cacheDir, "tools", "govulncheck", "v1.10.0", "go1.27.3", "bin")
+	if err := os.MkdirAll(vulnBinDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n%%s\\n%%s\\n%%s\\n' \"$*\" \"$GOROOT\" \"$GOTOOLCHAIN\" \"$PATH\" > %q\n", captureFile)
+	if err := os.WriteFile(filepath.Join(vulnBinDir, "govulncheck"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	tree, err := sourcetree.Open(t.Context(), moduleDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := tasks.NewTaskContext(moduleDir, moduleDir, tree)
+	if err := tasks.RunTask(t.Context(), scope, &GovulncheckTask{Dir: moduleDir}); err != nil {
+		t.Fatalf("GovulncheckTask failed: %v", err)
+	}
+	rawCapture, err := os.ReadFile(captureFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(rawCapture)), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("got %d captured lines, want 4: %q", len(lines), string(rawCapture))
+	}
+	if lines[0] != "./..." {
+		t.Errorf("govulncheck args = %q, want \"./...\"", lines[0])
+	}
+	if lines[1] != goInstallDir {
+		t.Errorf("GOROOT = %q, want %q", lines[1], goInstallDir)
+	}
+	if lines[2] != "local" {
+		t.Errorf("GOTOOLCHAIN = %q, want \"local\"", lines[2])
+	}
+	if !strings.HasPrefix(lines[3], goBinDir+string(os.PathListSeparator)) {
+		t.Errorf("PATH = %q, want prefix %q", lines[3], goBinDir)
 	}
 }

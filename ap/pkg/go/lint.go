@@ -71,10 +71,15 @@ type GovulncheckTask struct {
 
 func (t *GovulncheckTask) Run(ctx context.Context, scope *tasks.TaskContext) error {
 	scoped.Log(ctx).Info("running govulncheck", "dir", t.Dir)
+	invocation, err := scope.PrepareTool(ctx, "govulncheck", t.Dir, []string{"./..."})
+	if err != nil {
+		return fmt.Errorf("preparing govulncheck in %s: %w", t.Dir, err)
+	}
 	if _, err := scope.RunCommand(ctx, tasks.Command{
-		Program: "go",
-		Args:    []string{"run", "golang.org/x/vuln/cmd/govulncheck@latest", "./..."},
+		Program: invocation.Binary,
+		Args:    invocation.Args,
 		Dir:     t.Dir,
+		FullEnv: invocation.Env,
 	}); err != nil {
 		return fmt.Errorf("govulncheck failed in %s: %w", t.Dir, err)
 	}

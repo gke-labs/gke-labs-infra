@@ -34,6 +34,7 @@ import (
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/buildctl"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/docker"
 	gotool "github.com/gke-labs/gke-labs-infra/ap/pkg/tool/go"
+	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/govulncheck"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/helm"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/kind"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/tool/kubectl"
@@ -70,6 +71,9 @@ type Tool struct {
 
 	// Prepare builds the Invocation for running the tool with the given args.
 	Prepare func(ctx context.Context, repoRoot string, args []string) (*Invocation, error)
+
+	// PrepareInDir optionally builds the Invocation for running the tool scoped to targetDir within repoRoot.
+	PrepareInDir func(ctx context.Context, repoRoot, targetDir string, args []string) (*Invocation, error)
 
 	// Update updates baked-in release versions and checksums in versions.yaml.
 	Update func(ctx context.Context, repoRoot string) error
@@ -295,15 +299,7 @@ var registry = []*Tool{
 			return gotool.EnsureGoForRepo(ctx, repoRoot)
 		},
 		Prepare: func(ctx context.Context, repoRoot string, args []string) (*Invocation, error) {
-			target := repoRoot
-			if wd, err := os.Getwd(); err == nil && wd != "" {
-				if repoRoot == "" {
-					target = wd
-				} else if rel, err := filepath.Rel(repoRoot, wd); err == nil && !strings.HasPrefix(rel, "..") {
-					target = wd
-				}
-			}
-			version, err := gotool.ResolveVersion(target, repoRoot)
+			version, err := gotool.ResolveVersion(gotool.TargetDir(repoRoot), repoRoot)
 			if err != nil {
 				return nil, err
 			}
@@ -311,29 +307,49 @@ var registry = []*Tool{
 			if err != nil {
 				return nil, fmt.Errorf("failed to prepare go: %w", err)
 			}
-
-			installDir := filepath.Dir(filepath.Dir(goBin))
-
-			env := os.Environ()
-			var filteredEnv []string
-			for _, e := range env {
-				if strings.HasPrefix(e, "GOROOT=") || strings.HasPrefix(e, "GOTOOLCHAIN=") {
-					continue
-				}
-				filteredEnv = append(filteredEnv, e)
-			}
-			filteredEnv = append(filteredEnv, "GOROOT="+installDir, "GOTOOLCHAIN=local")
-
 			return &Invocation{
 				Binary: goBin,
 				Args:   args,
-				Env:    fileutils.PrependPath(filteredEnv, filepath.Dir(goBin)),
+				Env:    gotool.Env(os.Environ(), goBin),
 			}, nil
 		},
 		Update: func(ctx context.Context, repoRoot string) error {
 			return gotool.Update(ctx, repoRoot)
 		},
 	},
+	{
+		Name:       "govulncheck",
+		Short:      "Run govulncheck with pinned binary",
+		UpdateFlag: "govulncheck",
+		UpdateDesc: "Update govulncheck versions in ap/pkg/tool/govulncheck/versions.yaml",
+		Ensure: func(ctx context.Context, repoRoot string) (string, error) {
+			installed, err := govulncheck.EnsureForDir(ctx, repoRoot, gotool.TargetDir(repoRoot))
+			if err != nil {
+				return "", err
+			}
+			return installed.Binary, nil
+		},
+		Prepare: func(ctx context.Context, repoRoot string, args []string) (*Invocation, error) {
+			return prepareGovulncheck(ctx, repoRoot, gotool.TargetDir(repoRoot), args)
+		},
+		PrepareInDir: prepareGovulncheck,
+		Update: func(ctx context.Context, repoRoot string) error {
+			return govulncheck.Update(ctx, repoRoot)
+		},
+	},
+}
+
+func prepareGovulncheck(ctx context.Context, repoRoot, targetDir string, args []string) (*Invocation, error) {
+	installed, err := govulncheck.EnsureForDir(ctx, repoRoot, targetDir)
+	if err != nil {
+		return nil, fmt.Errorf("failed to prepare govulncheck: %w", err)
+	}
+	baseEnv := fileutils.PrependPath(os.Environ(), filepath.Dir(installed.Binary))
+	return &Invocation{
+		Binary: installed.Binary,
+		Args:   args,
+		Env:    gotool.Env(baseEnv, installed.GoBinary),
+	}, nil
 }
 
 // All returns a slice of all registered tools in the registry.
