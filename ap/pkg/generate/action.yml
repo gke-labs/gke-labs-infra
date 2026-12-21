@@ -35,3 +35,4 @@ runs:
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # ratchet:actions/upload-artifact@v7.0.2
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache/restore@v6.1.0
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache/save@v6.1.0
+    - uses: gke-labs/gke-labs-infra/actions/setup-ap@8a72d6f18a0e8a1adef93c1d402cc0fac3082107 # ratchet:gke-labs/gke-labs-infra/actions/setup-ap@main
