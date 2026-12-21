@@ -33,53 +33,91 @@ type ProtocEnvironment struct {
 	Env           []string
 }
 
-// DetectRequiredPlugins scans pass-through arguments for --<name>_out and --plugin=protoc-gen-<name>[=path].
-// It returns a list of required plugin names (e.g. "protoc-gen-go").
-func DetectRequiredPlugins(args []string) []string {
-	var plugins []string
-	seen := make(map[string]bool)
+func normalizePluginName(name string) string {
+	if strings.HasPrefix(name, "protoc-gen-") {
+		return name
+	}
+	return "protoc-gen-" + name
+}
 
-	for _, arg := range args {
+func parsePluginFlagValue(value string) (pluginName string, explicit bool) {
+	if name, _, hasPath := strings.Cut(value, "="); hasPath {
+		if name == "" {
+			return "", false
+		}
+		return normalizePluginName(name), true
+	}
+	if separatorIndex := strings.LastIndexAny(value, `/\`); separatorIndex != -1 {
+		basename := value[separatorIndex+1:]
+		if basename == "" {
+			return "", false
+		}
+		return normalizePluginName(basename), true
+	}
+	if value != "" {
+		return normalizePluginName(value), false
+	}
+	return "", false
+}
+
+// DetectRequiredPlugins scans pass-through arguments for --<name>_out and --plugin flags.
+// It returns a sorted list of required plugin names (e.g. "protoc-gen-go"),
+// excluding any plugin given an explicit binary path via --plugin=protoc-gen-<name>=<path>,
+// --plugin=<path>, or space-separated --plugin <value>.
+func DetectRequiredPlugins(args []string) []string {
+	explicitPlugins := make(map[string]bool)
+	requiredPlugins := make(map[string]bool)
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
 		if !strings.HasPrefix(arg, "--") {
 			continue
 		}
 		flag := strings.TrimPrefix(arg, "--")
 
-		// Case 1: --plugin=protoc-gen-<name>[=path]
-		if strings.HasPrefix(flag, "plugin=") {
-			val := strings.TrimPrefix(flag, "plugin=")
-			// If format is name=path, user provided an explicit binary path
-			if strings.Contains(val, "=") {
+		// Case 1: --plugin=<value> or --plugin <value>
+		var pluginValue string
+		var isPluginFlag bool
+		if value, ok := strings.CutPrefix(flag, "plugin="); ok {
+			pluginValue = value
+			isPluginFlag = true
+		} else if flag == "plugin" {
+			isPluginFlag = true
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+				pluginValue = args[i]
+			}
+		}
+		if isPluginFlag {
+			pluginName, explicit := parsePluginFlagValue(pluginValue)
+			if pluginName == "" {
 				continue
 			}
-			pluginName := val
-			if !seen[pluginName] {
-				seen[pluginName] = true
-				plugins = append(plugins, pluginName)
+			if explicit {
+				explicitPlugins[pluginName] = true
+			} else {
+				requiredPlugins[pluginName] = true
 			}
 			continue
 		}
 
 		// Case 2: --<name>_out or --<name>_out=...
 		var name string
-		if strings.HasSuffix(flag, "_out") {
-			name = strings.TrimSuffix(flag, "_out")
-		} else if idx := strings.Index(flag, "_out="); idx != -1 {
-			name = flag[:idx]
+		if before, ok := strings.CutSuffix(flag, "_out"); ok {
+			name = before
+		} else if before, _, ok := strings.Cut(flag, "_out="); ok {
+			name = before
 		}
 
-		if name != "" {
-			if protocBuiltinGenerators[name] {
-				continue
-			}
-			pluginName := name
-			if !strings.HasPrefix(pluginName, "protoc-gen-") {
-				pluginName = "protoc-gen-" + pluginName
-			}
-			if !seen[pluginName] {
-				seen[pluginName] = true
-				plugins = append(plugins, pluginName)
-			}
+		if name != "" && !protocBuiltinGenerators[name] {
+			requiredPlugins[normalizePluginName(name)] = true
+		}
+	}
+
+	var plugins []string
+	for pluginName := range requiredPlugins {
+		if !explicitPlugins[pluginName] {
+			plugins = append(plugins, pluginName)
 		}
 	}
 

@@ -202,6 +202,7 @@ plugins:
 
 - `protoc`: Pinned version of the `protoc` compiler (e.g. `"36.2"` or `"latest"`).
 - `plugins`: Map of protobuf plugin names to pinned version tags (e.g. `protoc-gen-go: "v1.36.12"`).
+- `ap tool protoc` does not auto-install plugins given an explicit binary path via `--plugin=protoc-gen-<name>=<path>`, `--plugin=<path>`, or space-separated `--plugin <value>`, even when a matching `--<name>_out` flag is present.
 - Versions listed in `ap/pkg/tool/protoc/versions.yaml` resolve offline with SHA-256 asset digest verification without network round-trips to GitHub.
 - Any requested version not found in `versions.yaml` falls back to resolving dynamically from the GitHub API with a warning, which is subject to GitHub API rate limits.
 - Run `ap tool update-versions` to refresh the table of well-known tool releases and plugin versions with their asset digests.

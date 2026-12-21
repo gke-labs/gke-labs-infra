@@ -181,22 +181,69 @@ func TestEnsureProtoc_ChecksumMismatch(t *testing.T) {
 }
 
 func TestDetectRequiredPlugins(t *testing.T) {
-	args := []string{
-		"-I", "proto",
-		"--go_out=paths=source_relative:.",
-		"--go_opt=module=github.com/example",
-		"--go-grpc_out=.",
-		"--python_out=.",
-		"--plugin=protoc-gen-custom=/usr/bin/custom",
-		"--plugin=protoc-gen-extra",
-		"proto/foo.proto",
+	tests := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{
+			name: "mixed outputs and plugins",
+			args: []string{
+				"-I", "proto",
+				"--go_out=paths=source_relative:.",
+				"--go_opt=module=github.com/example",
+				"--go-grpc_out=.",
+				"--python_out=.",
+				"--plugin=protoc-gen-custom=/usr/bin/custom",
+				"--plugin=protoc-gen-extra",
+				"proto/foo.proto",
+			},
+			want: []string{"protoc-gen-extra", "protoc-gen-go", "protoc-gen-go-grpc"},
+		},
+		{
+			name: "explicit plugin before matching out flag",
+			args: []string{"--plugin=protoc-gen-sds=/tmp/protoc-gen-sds", "--sds_out=.", "--go_out=."},
+			want: []string{"protoc-gen-go"},
+		},
+		{
+			name: "explicit plugin after matching out flag",
+			args: []string{"--sds_out=.", "--go_out=.", "--plugin=protoc-gen-sds=/tmp/protoc-gen-sds"},
+			want: []string{"protoc-gen-go"},
+		},
+		{
+			name: "explicit plugin short name without prefix",
+			args: []string{"--plugin=sds=/tmp/protoc-gen-sds", "--sds_out=.", "--go_out=."},
+			want: []string{"protoc-gen-go"},
+		},
+		{
+			name: "explicit plugin path without equals",
+			args: []string{"--plugin=/tmp/protoc-gen-sds", "--sds_out=.", "--go_out=."},
+			want: []string{"protoc-gen-go"},
+		},
+		{
+			name: "space-separated explicit plugin name=path",
+			args: []string{"--plugin", "protoc-gen-sds=/tmp/protoc-gen-sds", "--sds_out=.", "--go_out=."},
+			want: []string{"protoc-gen-go"},
+		},
+		{
+			name: "space-separated explicit plugin path",
+			args: []string{"--plugin", "/tmp/protoc-gen-sds", "--sds_out=.", "--go_out=."},
+			want: []string{"protoc-gen-go"},
+		},
+		{
+			name: "explicit plugin overrides known plugin",
+			args: []string{"--plugin=protoc-gen-go=/custom/bin/protoc-gen-go", "--go_out=."},
+			want: nil,
+		},
 	}
 
-	got := DetectRequiredPlugins(args)
-	want := []string{"protoc-gen-extra", "protoc-gen-go", "protoc-gen-go-grpc"}
-
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("DetectRequiredPlugins() = %v, want %v", got, want)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := DetectRequiredPlugins(test.args)
+			if !reflect.DeepEqual(got, test.want) {
+				t.Errorf("DetectRequiredPlugins(%v) = %v, want %v", test.args, got, test.want)
+			}
+		})
 	}
 }
 
