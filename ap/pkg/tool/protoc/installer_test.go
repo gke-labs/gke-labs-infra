@@ -361,97 +361,85 @@ func TestCustomPluginResolution(t *testing.T) {
 		t.Skip("POSIX shell fake go script requires Unix")
 	}
 
-	fakeGoDirectory := t.TempDir()
-	const fakeGoScript = `#!/bin/sh
-if [ "$1" = "install" ]; then
-  printf '%s\n' "$2" >> "$FAKE_GO_LOG"
-  printf '#!/bin/sh\n' > "$GOBIN/protoc-gen-foo"
-  chmod +x "$GOBIN/protoc-gen-foo"
-  exit 0
-fi
-if [ "$1" = "version" ] && [ "$2" = "-m" ]; then
-  printf '\tmod\texample.com/cmd/protoc-gen-foo\tv1.2.3\n'
-  exit 0
-fi
-exit 1
-`
-	if err := os.WriteFile(filepath.Join(fakeGoDirectory, "go"), []byte(fakeGoScript), 0755); err != nil {
-		t.Fatal(err)
+	fakeGoDirectory, cacheDirectory := t.TempDir(), t.TempDir()
+	logFile := filepath.Join(fakeGoDirectory, "go.log")
+	const fakeGoScript = "#!/bin/sh\n" +
+		"if [ \"$1\" = \"install\" ]; then printf '%s\\n' \"$2\" > \"$FAKE_GO_LOG\"; bin=\"$GOBIN/$(basename \"${2%@*}\")\"; printf '#!/bin/sh\\n' > \"$bin\"; chmod +x \"$bin\"; exit 0; fi\n" +
+		"if [ \"$1\" = \"version\" ] && [ \"$2\" = \"-m\" ]; then printf '\\tmod\\texample.com/plugin\\tv1.2.3\\n'; exit 0; fi\nexit 1\n"
+	for _, file := range []struct{ path, body string }{
+		{filepath.Join(fakeGoDirectory, "go"), fakeGoScript},
+		{filepath.Join(cacheDirectory, "tools", "protoc", "36.2", "bin", "protoc"), "#!/bin/sh\n"},
+	} {
+		if err := os.MkdirAll(filepath.Dir(file.path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file.path, []byte(file.body), 0755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("PATH", fakeGoDirectory+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("AP_CACHE_DIR", cacheDirectory)
+	t.Setenv("FAKE_GO_LOG", logFile)
 
 	for _, tc := range []struct {
-		name, key, spec, directRequested, wantInstallTarget, wantVersion string
-		wantWarning                                                      bool
+		name, plugin, key, spec, directRequested, wantInstallTarget, wantVersion string
+		wantWarning                                                              bool
 	}{
-		{"PrepareProtoc full key module@version", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo@v1.0.0", "", "example.com/cmd/protoc-gen-foo@v1.0.0", "v1.0.0", false},
-		{"PrepareProtoc short key module@version", "foo", "example.com/cmd/protoc-gen-foo@v1.0.0", "", "example.com/cmd/protoc-gen-foo@v1.0.0", "v1.0.0", false},
-		{"PrepareProtoc full key bare module", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo", "", "example.com/cmd/protoc-gen-foo@latest", "v1.2.3", true},
-		{"PrepareProtoc short key bare module", "foo", "example.com/cmd/protoc-gen-foo", "", "example.com/cmd/protoc-gen-foo@latest", "v1.2.3", true},
-		{"EnsurePlugin raw module@version", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo@v1.0.0", "example.com/cmd/protoc-gen-foo@v1.0.0", "example.com/cmd/protoc-gen-foo@v1.0.0", "v1.0.0", false},
-		{"EnsurePlugin raw bare module", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo", "example.com/cmd/protoc-gen-foo", "example.com/cmd/protoc-gen-foo@latest", "v1.2.3", true},
+		{"full key module@version", "protoc-gen-foo", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo@v1.0.0", "", "example.com/cmd/protoc-gen-foo@v1.0.0", "v1.0.0", false},
+		{"short key module@version", "protoc-gen-foo", "foo", "example.com/cmd/protoc-gen-foo@v1.0.0", "", "example.com/cmd/protoc-gen-foo@v1.0.0", "v1.0.0", false},
+		{"full key bare module", "protoc-gen-foo", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo", "", "example.com/cmd/protoc-gen-foo@latest", "v1.2.3", true},
+		{"short key bare module", "protoc-gen-foo", "foo", "example.com/cmd/protoc-gen-foo", "", "example.com/cmd/protoc-gen-foo@latest", "v1.2.3", true},
+		{"builtin module@version", "protoc-gen-go", "protoc-gen-go", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12", "", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12", "v1.36.12", false},
+		{"builtin fork bare module", "protoc-gen-go", "protoc-gen-go", "example.com/fork/protoc-gen-go", "", "example.com/fork/protoc-gen-go@latest", "v1.2.3", true},
+		{"EnsurePlugin raw module@version", "protoc-gen-foo", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo@v1.0.0", "example.com/cmd/protoc-gen-foo@v1.0.0", "example.com/cmd/protoc-gen-foo@v1.0.0", "v1.0.0", false},
+		{"EnsurePlugin raw bare module", "protoc-gen-foo", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo", "example.com/cmd/protoc-gen-foo", "example.com/cmd/protoc-gen-foo@latest", "v1.2.3", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cacheDirectory := t.TempDir()
-			t.Setenv("AP_CACHE_DIR", cacheDirectory)
-			logFile := filepath.Join(t.TempDir(), "go-install.log")
-			t.Setenv("FAKE_GO_LOG", logFile)
-
+			if err := os.RemoveAll(filepath.Join(cacheDirectory, "tools", "plugins")); err != nil {
+				t.Fatal(err)
+			}
 			var logBuffer bytes.Buffer
 			ctx := scoped.WithLog(t.Context(), scoped.NewLogger(slog.NewTextHandler(&logBuffer, nil)))
+			plugins := map[string]string{tc.key: tc.spec}
 
 			var gotDirectory string
-			if tc.directRequested == "" {
-				protocBinary := filepath.Join(cacheDirectory, "tools", "protoc", "36.2", "bin", "protoc")
-				if err := os.MkdirAll(filepath.Dir(protocBinary), 0755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(protocBinary, []byte("#!/bin/sh\n"), 0755); err != nil {
-					t.Fatal(err)
-				}
-				repo := t.TempDir()
-				if err := os.MkdirAll(filepath.Join(repo, ".ap"), 0755); err != nil {
-					t.Fatal(err)
-				}
-				protoYAML := fmt.Sprintf("protoc: \"36.2\"\nplugins:\n  %s: %s\n", tc.key, tc.spec)
-				if err := os.WriteFile(filepath.Join(repo, ".ap", "proto.yaml"), []byte(protoYAML), 0644); err != nil {
-					t.Fatal(err)
-				}
-				cfg, err := LoadConfig(repo)
-				if err != nil {
-					t.Fatalf("LoadConfig failed: %v", err)
-				}
-				env, err := PrepareProtoc(ctx, cfg, repo, []string{"--foo_out=."})
-				if err != nil {
-					t.Fatalf("PrepareProtoc failed: %v", err)
-				}
-				if len(env.PluginBinDirs) != 1 {
-					t.Fatalf("PluginBinDirs = %v, want 1 entry", env.PluginBinDirs)
-				}
-				gotDirectory = env.PluginBinDirs[0]
+			var err error
+			if tc.directRequested != "" {
+				gotDirectory, err = EnsurePlugin(ctx, tc.plugin, tc.directRequested, plugins)
+			} else if env, prepErr := PrepareProtoc(ctx, &Config{Protoc: "36.2", Plugins: plugins}, t.TempDir(), []string{"--" + strings.TrimPrefix(tc.plugin, "protoc-gen-") + "_out=."}); prepErr != nil {
+				err = prepErr
 			} else {
-				var err error
-				gotDirectory, err = EnsurePlugin(ctx, "protoc-gen-foo", tc.directRequested, map[string]string{tc.key: tc.spec})
-				if err != nil {
-					t.Fatalf("EnsurePlugin failed: %v", err)
-				}
+				gotDirectory = env.PluginBinDirs[0]
 			}
-
-			wantDirectory := filepath.Join(cacheDirectory, "tools", "plugins", "protoc-gen-foo", tc.wantVersion, "bin")
-			if gotDirectory != wantDirectory {
-				t.Errorf("plugin bin dir = %q, want %q", gotDirectory, wantDirectory)
-			}
-			gotLog, err := os.ReadFile(logFile)
 			if err != nil {
-				t.Fatalf("failed to read fake go install log: %v", err)
+				t.Fatalf("plugin resolution failed: %v", err)
 			}
-			if gotInstallTarget := strings.TrimSpace(string(gotLog)); gotInstallTarget != tc.wantInstallTarget {
-				t.Errorf("go install arg = %q, want %q", gotInstallTarget, tc.wantInstallTarget)
+			if want := filepath.Join(cacheDirectory, "tools", "plugins", tc.plugin, tc.wantVersion, "bin"); gotDirectory != want {
+				t.Errorf("plugin bin dir = %q, want %q", gotDirectory, want)
+			}
+			if gotLog, err := os.ReadFile(logFile); err != nil || strings.TrimSpace(string(gotLog)) != tc.wantInstallTarget {
+				t.Errorf("go install target = %q (err=%v), want %q", strings.TrimSpace(string(gotLog)), err, tc.wantInstallTarget)
 			}
 			if hasWarning := strings.Contains(logBuffer.String(), "resolving @latest via go install"); hasWarning != tc.wantWarning {
 				t.Errorf("warning logged = %v, want %v (logs: %s)", hasWarning, tc.wantWarning, logBuffer.String())
 			}
 		})
+	}
+}
+
+func TestEnsurePlugin_Invalid(t *testing.T) {
+	for _, tc := range []struct {
+		name, plugin, requested string
+		plugins                 map[string]string
+	}{
+		{"traversal version", "protoc-gen-go", "../../evil", nil},
+		{"leading dot version", "protoc-gen-go", ".staging", nil},
+		{"custom bare version", "protoc-gen-foo", "", map[string]string{"protoc-gen-foo": "v1.0.0"}},
+		{"mismatched module@version", "protoc-gen-foo", "other.com/evil@v1.0.0", map[string]string{"protoc-gen-foo": "example.com/cmd/protoc-gen-foo@v1.0.0"}},
+	} {
+		if _, err := EnsurePlugin(t.Context(), tc.plugin, tc.requested, tc.plugins); err == nil {
+			t.Errorf("%s: expected error, got nil", tc.name)
+		}
 	}
 }
 

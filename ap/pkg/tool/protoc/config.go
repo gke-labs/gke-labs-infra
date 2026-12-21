@@ -75,13 +75,10 @@ func (c *Config) ApplyDefaultsAndValidate() error {
 			if spec == "" {
 				return fmt.Errorf("plugin %q has empty version", name)
 			}
-			if strings.Contains(spec, "@") {
-				if _, _, err := parseCustomPluginSpec(spec); err != nil {
-					return fmt.Errorf("plugin %q: %w", name, err)
-				}
-				continue
+			if _, err := resolvePluginSpec(name, "", map[string]string{name: spec}); err != nil {
+				return err
 			}
-			if spec != "latest" && !strings.HasPrefix(spec, "v") && !strings.Contains(spec, "/") {
+			if spec != "latest" && !strings.HasPrefix(spec, "v") && !strings.ContainsAny(spec, "@/") {
 				c.Plugins[name] = "v" + spec
 			}
 		}

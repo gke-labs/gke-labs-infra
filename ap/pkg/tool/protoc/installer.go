@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/fileutils"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/scoped"
@@ -296,59 +297,6 @@ func installProtocZip(ctx context.Context, zipPath, installDir, binName, resolve
 	return protocBin, filepath.Join(installDir, "include"), nil
 }
 
-type pluginSpec struct {
-	name    string
-	module  string
-	version string
-}
-
-func parseCustomPluginSpec(spec string) (module, version string, err error) {
-	module, version, hasAt := strings.Cut(spec, "@")
-	if !hasAt {
-		return spec, "", nil
-	}
-	if module == "" || version == "" || strings.Contains(version, "@") {
-		return "", "", fmt.Errorf("invalid plugin specification %q: expected <module> or <module>@<version>", spec)
-	}
-	return module, version, nil
-}
-
-func resolvePluginSpec(pluginName, requestedVersion string, configPlugins map[string]string) (pluginSpec, error) {
-	normalizedName := pluginName
-	if !strings.HasPrefix(normalizedName, "protoc-gen-") {
-		normalizedName = "protoc-gen-" + normalizedName
-	}
-
-	if knownModule, ok := KnownGoPlugins[normalizedName]; ok {
-		return pluginSpec{name: normalizedName, module: knownModule, version: requestedVersion}, nil
-	}
-
-	configSpec := configPlugins[normalizedName]
-	if configSpec == "" {
-		shortName := strings.TrimPrefix(normalizedName, "protoc-gen-")
-		configSpec = configPlugins[shortName]
-	}
-	if configSpec == "" {
-		return pluginSpec{}, fmt.Errorf("unknown protoc plugin %q: to use custom plugins, declare them in .ap/proto.yaml under plugins with their Go module path (e.g. %s: <module>@<version>)", pluginName, pluginName)
-	}
-
-	module, configVersion, err := parseCustomPluginSpec(configSpec)
-	if err != nil {
-		return pluginSpec{}, fmt.Errorf("plugin %q: %w", pluginName, err)
-	}
-
-	version := requestedVersion
-	if version == "" || version == "latest" || version == configSpec || version == module {
-		version = configVersion
-	} else if strings.Contains(version, "@") {
-		if _, version, err = parseCustomPluginSpec(version); err != nil {
-			return pluginSpec{}, fmt.Errorf("plugin %q: %w", pluginName, err)
-		}
-	}
-
-	return pluginSpec{name: normalizedName, module: module, version: version}, nil
-}
-
 // EnsurePlugin ensures that the specified Go plugin is installed and cached under its exact module version.
 // If requestedVer is "latest" or empty, it checks versions.yaml.
 // If not found in versions.yaml or config, it warns and runs `go install <module>@latest`.
@@ -360,9 +308,7 @@ func EnsurePlugin(ctx context.Context, pluginName, requestedVer string, cfgPlugi
 	if err != nil {
 		return "", err
 	}
-	normalizedName := spec.name
-	module := spec.module
-	requestedVer = spec.version
+	normalizedName, module, requestedVer := spec.name, spec.module, spec.version
 
 	cacheRoot, err := fileutils.CacheDir()
 	if err != nil {
@@ -378,13 +324,16 @@ func EnsurePlugin(ctx context.Context, pluginName, requestedVer string, cfgPlugi
 	if requestedVer != "" && requestedVer != "latest" {
 		targetVer = requestedVer
 	} else {
-		goVersion, err := gotool.NearestGoVersion("")
-		if err != nil {
-			return "", err
+		if module == KnownGoPlugins[normalizedName] {
+			goVersion, err := gotool.NearestGoVersion("")
+			if err != nil {
+				return "", err
+			}
+			if yamlVer, ok := PluginVersion(normalizedName, goVersion); ok {
+				targetVer = yamlVer
+			}
 		}
-		if yamlVer, ok := PluginVersion(normalizedName, goVersion); ok {
-			targetVer = yamlVer
-		} else {
+		if targetVer == "" {
 			scoped.Log(ctx).Warn("plugin is not in versions.yaml; resolving @latest via go install; run 'ap tool update-versions' to pin it", "plugin", normalizedName)
 			targetVer = "latest"
 		}
@@ -393,7 +342,7 @@ func EnsurePlugin(ctx context.Context, pluginName, requestedVer string, cfgPlugi
 	// If a specific version is requested, check if it's already cached
 	if targetVer != "latest" {
 		ver := targetVer
-		if !strings.HasPrefix(ver, "v") && !strings.Contains(ver, "/") {
+		if !strings.HasPrefix(ver, "v") {
 			ver = "v" + ver
 		}
 		targetBinDir := filepath.Join(cacheRoot, "tools", "plugins", normalizedName, ver, "bin")
@@ -472,6 +421,79 @@ func EnsurePlugin(ctx context.Context, pluginName, requestedVer string, cfgPlugi
 
 	scoped.Log(ctx).Info("installed tool", "tool", normalizedName, "version", resolvedVer, "path", targetBin)
 	return targetBinDir, nil
+}
+
+type pluginSpec struct {
+	name, module, version string
+}
+
+func validatePluginVersion(version string) error {
+	if version == "" || strings.HasPrefix(version, ".") || strings.Contains(version, "..") ||
+		strings.ContainsAny(version, "/\\@") || strings.IndexFunc(version, unicode.IsSpace) != -1 {
+		return fmt.Errorf("invalid plugin version %q", version)
+	}
+	return nil
+}
+
+func validatePluginModule(module string) error {
+	if !strings.Contains(module, "/") || strings.HasPrefix(module, ".") || strings.HasPrefix(module, "/") ||
+		strings.Contains(module, "..") || strings.ContainsAny(module, "\\@") || strings.IndexFunc(module, unicode.IsSpace) != -1 {
+		return fmt.Errorf("invalid plugin module path %q", module)
+	}
+	return nil
+}
+
+func parseCustomPluginSpec(spec string) (string, string, error) {
+	module, version, hasAt := strings.Cut(spec, "@")
+	if err := validatePluginModule(module); err != nil {
+		return "", "", err
+	}
+	if hasAt {
+		if err := validatePluginVersion(version); err != nil {
+			return "", "", err
+		}
+	}
+	return module, version, nil
+}
+
+func resolvePluginSpec(pluginName, requestedVersion string, configPlugins map[string]string) (pluginSpec, error) {
+	normalizedName := normalizePluginName(pluginName)
+	configSpec := configPlugins[normalizedName]
+	if configSpec == "" {
+		configSpec = configPlugins[strings.TrimPrefix(normalizedName, "protoc-gen-")]
+	}
+
+	var module, configVersion string
+	if strings.ContainsAny(configSpec, "@/") {
+		var err error
+		module, configVersion, err = parseCustomPluginSpec(configSpec)
+		if err != nil {
+			return pluginSpec{}, fmt.Errorf("plugin %q: %w", pluginName, err)
+		}
+	} else {
+		knownModule, ok := KnownGoPlugins[normalizedName]
+		if !ok {
+			return pluginSpec{}, fmt.Errorf("unknown protoc plugin %q: to use custom plugins, declare them in .ap/proto.yaml under plugins with their Go module path (e.g. %s: <module>@<version>)", pluginName, pluginName)
+		}
+		module, configVersion = knownModule, configSpec
+		if configVersion != "" {
+			if err := validatePluginVersion(configVersion); err != nil {
+				return pluginSpec{}, fmt.Errorf("plugin %q: %w", pluginName, err)
+			}
+		}
+	}
+
+	version := configVersion
+	if requestedVersion != "" && requestedVersion != configSpec && requestedVersion != module {
+		if err := validatePluginVersion(requestedVersion); err != nil {
+			return pluginSpec{}, fmt.Errorf("plugin %q: %w", pluginName, err)
+		}
+		if requestedVersion != "latest" || version == "" {
+			version = requestedVersion
+		}
+	}
+
+	return pluginSpec{name: normalizedName, module: module, version: version}, nil
 }
 
 func readPluginVersion(ctx context.Context, binPath string) (string, error) {

@@ -128,29 +128,32 @@ unknown_key: "value"
 
 func TestLoadConfig_CustomPlugins(t *testing.T) {
 	for _, tc := range []struct {
-		name, yaml, key, want string
-		wantErr               bool
+		name, key, spec string
+		wantErr         bool
 	}{
-		{"module@version", "plugins:\n  protoc-gen-foo: example.com/cmd/protoc-gen-foo@v1.0.0\n", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo@v1.0.0", false},
-		{"bare module", "plugins:\n  bar: example.com/cmd/protoc-gen-bar\n", "bar", "example.com/cmd/protoc-gen-bar", false},
-		{"empty version", "plugins:\n  protoc-gen-foo: example.com/cmd/protoc-gen-foo@\n", "", "", true},
-		{"empty module", "plugins:\n  protoc-gen-foo: \"@v1.0.0\"\n", "", "", true},
-		{"multiple @", "plugins:\n  protoc-gen-foo: example.com/cmd/protoc-gen-foo@v1@v2\n", "", "", true},
+		{"custom module@version", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo@v1.0.0", false},
+		{"custom bare module", "bar", "example.com/cmd/protoc-gen-bar", false},
+		{"builtin module@version", "protoc-gen-go", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12", false},
+		{"empty version", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo@", true},
+		{"empty module", "protoc-gen-foo", "@v1.0.0", true},
+		{"multiple @", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo@v1@v2", true},
+		{"custom bare version", "protoc-gen-foo", "v1.0.0", true},
+		{"custom latest", "protoc-gen-foo", "latest", true},
+		{"version traversal", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo@../../evil", true},
+		{"version leading dot", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo@.staging", true},
+		{"builtin traversal", "protoc-gen-go", "../../evil", true},
+		{"builtin leading dot", "protoc-gen-go", ".staging", true},
+		{"module traversal", "protoc-gen-foo", "example.com/../evil@v1.0.0", true},
+		{"module leading slash", "protoc-gen-foo", "/abs/protoc-gen-foo@v1.0.0", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			if err := os.Mkdir(filepath.Join(root, ".ap"), 0755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(root, ".ap", "proto.yaml"), []byte(tc.yaml), 0644); err != nil {
-				t.Fatal(err)
-			}
-			cfg, err := LoadConfig(root)
+			cfg := &Config{Plugins: map[string]string{tc.key: tc.spec}}
+			err := cfg.ApplyDefaultsAndValidate()
 			if (err != nil) != tc.wantErr {
-				t.Fatalf("LoadConfig() error = %v, wantErr %v", err, tc.wantErr)
+				t.Fatalf("ApplyDefaultsAndValidate() error = %v, wantErr %v", err, tc.wantErr)
 			}
-			if !tc.wantErr && cfg.Plugins[tc.key] != tc.want {
-				t.Errorf("Plugins[%q] = %q, want %q", tc.key, cfg.Plugins[tc.key], tc.want)
+			if !tc.wantErr && cfg.Plugins[tc.key] != tc.spec {
+				t.Errorf("Plugins[%q] = %q, want %q", tc.key, cfg.Plugins[tc.key], tc.spec)
 			}
 		})
 	}

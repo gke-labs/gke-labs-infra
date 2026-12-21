@@ -170,25 +170,21 @@ func prepareProtoc(ctx context.Context, cfg *Config, repoRoot string, args []str
 	var pluginBinDirs []string
 
 	for _, pluginName := range requiredPlugins {
-		ver := cfg.Plugins[pluginName]
-		if ver == "" {
-			shortName := strings.TrimPrefix(pluginName, "protoc-gen-")
-			ver = cfg.Plugins[shortName]
-		}
-		spec, err := resolvePluginSpec(pluginName, ver, cfg.Plugins)
+		spec, err := resolvePluginSpec(pluginName, "", cfg.Plugins)
 		if err != nil {
 			return nil, fmt.Errorf("failed to prepare plugin %s: %w", pluginName, err)
 		}
-		ver = spec.version
+		ver := spec.version
 		if ver == "" || ver == "latest" {
-			resolvedGoVersion, err := resolveGoVersion()
-			if err != nil {
-				return nil, err
-			}
-			if yamlVer, ok := versions.pluginVersion(pluginName, resolvedGoVersion); ok {
-				ver = yamlVer
-			} else {
-				ver = "latest"
+			ver = "latest"
+			if spec.module == KnownGoPlugins[spec.name] {
+				resolvedGoVersion, err := resolveGoVersion()
+				if err != nil {
+					return nil, err
+				}
+				if yamlVer, ok := versions.pluginVersion(spec.name, resolvedGoVersion); ok {
+					ver = yamlVer
+				}
 			}
 		}
 
