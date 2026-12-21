@@ -1,0 +1,79 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: Setup ap
+description: Install ap and add it to PATH
+
+inputs:
+  version:
+    description: >-
+      Version of ap to install: "latest" (default), a Go module version or
+      commit (e.g. "v0.0.0-20261218171447-a07691f8158b"), or a local package
+      path (e.g. "./ap").
+    required: false
+    default: latest
+
+runs:
+  using: composite
+  steps:
+    - name: Install ap
+      shell: bash
+      env:
+        AP_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+
+        if ! command -v go >/dev/null 2>&1; then
+          echo "::error::go is required on PATH; run actions/setup-go before setup-ap" >&2
+          exit 1
+        fi
+
+        version="${AP_VERSION:-latest}"
+        case "${version}" in
+          .|./*|../*|/*)
+            target="${version}"
+            ;;
+          *)
+            target="github.com/gke-labs/gke-labs-infra/ap@${version}"
+            ;;
+        esac
+
+        max_attempts=4
+        backoff=2
+        attempt=1
+        while true; do
+          status=0
+          go install "${target}" || status=$?
+          if [[ "${status}" -eq 0 ]]; then
+            break
+          fi
+          if (( attempt >= max_attempts )); then
+            echo "::error::go install ${target} failed after ${max_attempts} attempts" >&2
+            exit "${status}"
+          fi
+          echo "::warning::go install ${target} failed (attempt ${attempt}/${max_attempts}); retrying in ${backoff}s..." >&2
+          sleep "${backoff}"
+          backoff=$(( backoff * 2 ))
+          attempt=$(( attempt + 1 ))
+        done
+
+        install_dir="$(go env GOBIN)"
+        if [[ -z "${install_dir}" ]]; then
+          gopath="$(go env GOPATH)"
+          install_dir="${gopath%%:*}/bin"
+        fi
+
+        echo "${install_dir}" >> "${GITHUB_PATH}"
+        export PATH="${install_dir}:${PATH}"
+        ap version
