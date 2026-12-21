@@ -427,6 +427,21 @@ Run `go run ap/main.go` or build the binary.
 ap <command>
 ```
 
+### GitHub Action (`setup-ap`)
+
+The composite action at `actions/setup-ap` installs `ap` and adds it to `PATH` so GitHub Actions steps and scripts with `#!/usr/bin/env -S ap bash` can invoke `ap` directly.
+
+```yaml
+- uses: actions/setup-go@<sha>
+  with:
+    go-version-file: go.mod
+- uses: gke-labs/gke-labs-infra/actions/setup-ap@<ref>
+  with:
+    version: latest # default; accepts a module version, commit, or local path such as ./ap
+```
+
+Run `actions/setup-go` earlier in the job because `setup-ap` currently installs from source via `go install`. It retries `go install` with bounded exponential backoff (up to 4 attempts) to handle transient module proxy or sumdb timeouts, adds `GOBIN` (or `$(go env GOPATH)/bin`) to `GITHUB_PATH`, and prints `ap version`.
+
 ### Task Output
 
 Every leaf task runs with buffered stdout/stderr. At default verbosity, `ap` prints a single status line per task (`=== <name> (ok|FAILED, 1.2s)`) and prints captured output only for tasks that failed. For tasks that passed, warning-level log lines are printed after the per-task status line while ordinary output remains hidden. Use `-v=1` (or higher) to also print the output of successful tasks.
