@@ -125,3 +125,33 @@ unknown_key: "value"
 		t.Errorf("expected error to name unknown key path \"unknown_key\", got: %v", err)
 	}
 }
+
+func TestLoadConfig_CustomPlugins(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml, key, want string
+		wantErr               bool
+	}{
+		{"module@version", "plugins:\n  protoc-gen-foo: example.com/cmd/protoc-gen-foo@v1.0.0\n", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo@v1.0.0", false},
+		{"bare module", "plugins:\n  bar: example.com/cmd/protoc-gen-bar\n", "bar", "example.com/cmd/protoc-gen-bar", false},
+		{"empty version", "plugins:\n  protoc-gen-foo: example.com/cmd/protoc-gen-foo@\n", "", "", true},
+		{"empty module", "plugins:\n  protoc-gen-foo: \"@v1.0.0\"\n", "", "", true},
+		{"multiple @", "plugins:\n  protoc-gen-foo: example.com/cmd/protoc-gen-foo@v1@v2\n", "", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, ".ap"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, ".ap", "proto.yaml"), []byte(tc.yaml), 0644); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := LoadConfig(root)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("LoadConfig() error = %v, wantErr %v", err, tc.wantErr)
+			}
+			if !tc.wantErr && cfg.Plugins[tc.key] != tc.want {
+				t.Errorf("Plugins[%q] = %q, want %q", tc.key, cfg.Plugins[tc.key], tc.want)
+			}
+		})
+	}
+}

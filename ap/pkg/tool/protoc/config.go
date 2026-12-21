@@ -71,12 +71,18 @@ func (c *Config) ApplyDefaultsAndValidate() error {
 	}
 
 	if c.Plugins != nil {
-		for name, ver := range c.Plugins {
-			if ver == "" {
+		for name, spec := range c.Plugins {
+			if spec == "" {
 				return fmt.Errorf("plugin %q has empty version", name)
 			}
-			if ver != "latest" && !strings.HasPrefix(ver, "v") && !strings.Contains(ver, "/") {
-				c.Plugins[name] = "v" + ver
+			if strings.Contains(spec, "@") {
+				if _, _, err := parseCustomPluginSpec(spec); err != nil {
+					return fmt.Errorf("plugin %q: %w", name, err)
+				}
+				continue
+			}
+			if spec != "latest" && !strings.HasPrefix(spec, "v") && !strings.Contains(spec, "/") {
+				c.Plugins[name] = "v" + spec
 			}
 		}
 	}
