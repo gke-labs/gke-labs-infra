@@ -16,7 +16,6 @@ package images
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -31,7 +30,6 @@ import (
 
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/fileutils"
 	"github.com/gke-labs/gke-labs-infra/ap/pkg/scoped"
-	"github.com/gke-labs/gke-labs-infra/ap/pkg/tasks"
 )
 
 const (
@@ -87,13 +85,6 @@ func (c layerCache) applyBuildctlArgs(args []string) []string {
 		args = append(args, "--export-cache", c.exportArg)
 	}
 	return args
-}
-
-func (c layerCache) wireStderr(scope *tasks.TaskContext, progressBuffer *bytes.Buffer) io.Writer {
-	if c.active() {
-		return io.MultiWriter(scope.Stderr(), progressBuffer)
-	}
-	return scope.Stderr()
 }
 
 func (c layerCache) cleanup(ctx context.Context) {
