@@ -49,6 +49,11 @@ jobs:
         with:
           go-version-file: 'go.mod'
 
+      - name: Setup ap
+        uses: ./actions/setup-ap
+        with:
+          version: ./ap
+
       - name: Restore image layer cache
         id: restore-layer-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache/restore@v6.1.0
@@ -92,6 +97,11 @@ jobs:
         with:
           go-version-file: 'go.mod'
 
+      - name: Setup ap
+        uses: ./actions/setup-ap
+        with:
+          version: ./ap
+
       - name: Run ap-e2e-ap
         run: ./dev/ci/presubmits/ap-e2e-ap
 
@@ -118,6 +128,11 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # ratchet:actions/setup-go@v7.1.0
         with:
           go-version-file: 'go.mod'
+
+      - name: Setup ap
+        uses: ./actions/setup-ap
+        with:
+          version: ./ap
 
       - name: Run ap-e2e-autodeploy
         run: ./dev/ci/presubmits/ap-e2e-autodeploy
@@ -146,6 +161,11 @@ jobs:
         with:
           go-version-file: 'go.mod'
 
+      - name: Setup ap
+        uses: ./actions/setup-ap
+        with:
+          version: ./ap
+
       - name: Run ap-lint
         run: ./dev/ci/presubmits/ap-lint
 
@@ -173,6 +193,11 @@ jobs:
         with:
           go-version-file: 'go.mod'
 
+      - name: Setup ap
+        uses: ./actions/setup-ap
+        with:
+          version: ./ap
+
       - name: Run ap-test
         run: ./dev/ci/presubmits/ap-test
 
@@ -199,6 +224,11 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # ratchet:actions/setup-go@v7.1.0
         with:
           go-version-file: 'go.mod'
+
+      - name: Setup ap
+        uses: ./actions/setup-ap
+        with:
+          version: ./ap
 
       - name: Run ap-verify-generate
         run: ./dev/ci/presubmits/ap-verify-generate

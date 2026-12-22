@@ -48,13 +48,13 @@ Running a task script directly without `ap` on `PATH` fails (`ap: command not fo
 
 ### Presubmits and CI
 
-The `ap generate` command generates CI presubmit scripts (e.g., `ap-test`, `ap-lint`, `ap-build`, `ap-e2e`) in `dev/ci/presubmits/` and creates a unified GitHub Actions workflow at `.github/workflows/ci-presubmits.yaml`. A task script's job suffix comes from the script's directory relative to the repository root (e.g. `autodeploy/dev/tasks/test-e2e` -> `ap-e2e-autodeploy`).
+The `ap generate` command generates CI presubmit scripts (e.g., `ap-test`, `ap-lint`, `ap-build`, `ap-e2e`) in `dev/ci/presubmits/` using the `#!/usr/bin/env -S ap bash` shebang and direct `ap` invocations, and creates a unified GitHub Actions workflow at `.github/workflows/ci-presubmits.yaml`. Every job installs `ap` via `setup-ap` (using `./actions/setup-ap` with `version: ./ap` when `.ap/ap.yaml` sets `version: "!self"`, and the SHA-pinned `gke-labs/gke-labs-infra/actions/setup-ap` action with the configured `version` or `latest` otherwise). A task script's job suffix comes from the script's directory relative to the repository root (e.g. `autodeploy/dev/tasks/test-e2e` -> `ap-e2e-autodeploy`).
 
 The generated workflow defines a concurrency group so that a new push to a pull request cancels superseded presubmit runs, while pushes to `main` and merge queue runs are never cancelled.
 
 ### Pinned Action Versions
 
-The GitHub Actions used in generated workflows (`actions/checkout`, `actions/setup-go`, `actions/upload-artifact`) are defined in `ap/pkg/generate/action.yml`, pinned to full commit SHAs with `# ratchet:` comments. Dependabot is configured in `.github/dependabot.yml` to monitor both `/` and `/ap/pkg/generate` in a single group, so a single pull request updates both `action.yml` and `.github/workflows/ci-presubmits.yaml` and no manual step is expected; if a Dependabot pull request ever updates only one of the two files, the fix is `ap generate`. When merged, `ap generate` automatically emits the updated action versions in subsequent workflow regenerations across all consuming repositories. Consumers should keep their own `github-actions` cooldown at 2 days or more, so that the generator is updated first.
+The GitHub Actions used in generated workflows (`actions/checkout`, `actions/setup-go`, `actions/upload-artifact`, `actions/cache/restore`, `actions/cache/save`, `gke-labs/gke-labs-infra/actions/setup-ap`) are defined in `ap/pkg/generate/action.yml`, pinned to full commit SHAs with `# ratchet:` comments. Dependabot is configured in `.github/dependabot.yml` to monitor both `/` and `/ap/pkg/generate` in a single group, so a single pull request updates both `action.yml` and `.github/workflows/ci-presubmits.yaml` and no manual step is expected; if a Dependabot pull request ever updates only one of the two files, the fix is `ap generate`. When merged, `ap generate` automatically emits the updated action versions in subsequent workflow regenerations across all consuming repositories. Consumers should keep their own `github-actions` cooldown at 2 days or more, so that the generator is updated first.
 
 ### Presubmit Artifacts
 
@@ -371,8 +371,8 @@ generate:
   auditGenerated: true
 ```
 
-`version` pins the version of `ap` invoked by generated wrappers and workflows.
-It accepts `!self` (to run `go run ./ap` within this repository), `latest`
+`version` pins the version of `ap` installed by `setup-ap` in generated workflows.
+It accepts `!self` (to use `./actions/setup-ap` with `version: ./ap` within this repository), `latest`
 (to float to the latest release), or a valid Go module version string (such as
 `v0.1.0` or a pseudo-version like `v0.0.0-20261024111447-4ab120e48572`). Branch
 names and commit hashes are rejected on purpose.

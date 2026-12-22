@@ -27,6 +27,7 @@ var embeddedActionYAML []byte
 type actionVersions struct {
 	checkout       string
 	setupGo        string
+	setupAp        string
 	uploadArtifact string
 	cacheRestore   string
 	cacheSave      string
@@ -42,6 +43,7 @@ var (
 	}()
 	actionCheckout       = actions.checkout
 	actionSetupGo        = actions.setupGo
+	actionSetupAp        = actions.setupAp
 	actionUploadArtifact = actions.uploadArtifact
 	actionCacheRestore   = actions.cacheRestore
 	actionCacheSave      = actions.cacheSave
@@ -80,6 +82,8 @@ func parseActionVersions(content []byte) (actionVersions, error) {
 			versions.checkout = ref
 		case "actions/setup-go":
 			versions.setupGo = ref
+		case "gke-labs/gke-labs-infra/actions/setup-ap":
+			versions.setupAp = ref
 		case "actions/upload-artifact":
 			versions.uploadArtifact = ref
 		case "actions/cache/restore":
@@ -95,6 +99,9 @@ func parseActionVersions(content []byte) (actionVersions, error) {
 	}
 	if versions.setupGo == "" {
 		return actionVersions{}, fmt.Errorf("missing action actions/setup-go in action.yml")
+	}
+	if versions.setupAp == "" {
+		return actionVersions{}, fmt.Errorf("missing action gke-labs/gke-labs-infra/actions/setup-ap in action.yml")
 	}
 	if versions.uploadArtifact == "" {
 		return actionVersions{}, fmt.Errorf("missing action actions/upload-artifact in action.yml")
