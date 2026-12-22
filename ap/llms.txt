@@ -6,7 +6,7 @@
 
 - The git repository root (containing `.git`) is the only root; configuration is read from `<repo>/.ap/`.
 - Commands operate on a subtree of the repository: either the positional target when specified (e.g., `ap e2e autodeploy`, `ap deploy <dir>`), the subtree of the current working directory, or the whole repository when run from the root.
-- Subtree overrides: A `.ap/` directory in a subtree can override configuration options for files beneath it. The effective configuration for a path is the base configuration with keys overridden by the nearest enclosing subtree `.ap/go.yaml`, walking up to the root (only present keys override, absent keys inherit, lists such as `skip` replace, explicitly written keys win, mapping sections merge per key). Overrides apply to `gofmt`, `govet`, `govulncheck`, `tidy`, `skip`, `lint` (analyzer modes and baselines under `lint.analyzers.<name>`, e.g. `lint.analyzers.droppedErrors.mode: error`), and `toolchain`, while tool version files (`protoc.yaml`, `docker.yaml`, `buildctl.yaml`, `govulncheck.yaml`, `helm.yaml`, `kind.yaml`, `kubectl.yaml`, `kustomize.yaml`) and `.ap/ap.yaml` remain root-only. Subtree `.ap/` directories do not change discovery, build context, image naming, or generated presubmits. Example subtree `.ap/go.yaml`:
+- Subtree overrides: A `.ap/` directory in a subtree can override configuration options for files beneath it. The effective configuration for a path is the base configuration with keys overridden by the nearest enclosing subtree `.ap/go.yaml`, walking up to the root (only present keys override, absent keys inherit, lists such as `skip` replace, explicitly written keys win, mapping sections merge per key). Overrides apply to `gofmt`, `govet`, `govulncheck`, `tidy`, `skip`, `lint` (analyzer modes and baselines under `lint.analyzers.<name>`, e.g. `lint.analyzers.droppedErrors.mode: error`), and `toolchain`, while tool version files (`proto.yaml`, `docker.yaml`, `buildctl.yaml`, `govulncheck.yaml`, `helm.yaml`, `kind.yaml`, `kubectl.yaml`, `kustomize.yaml`) and `.ap/ap.yaml` remain root-only. Subtree `.ap/` directories do not change discovery, build context, image naming, or generated presubmits. Example subtree `.ap/go.yaml`:
   ```yaml
   govulncheck:
     enabled: false
@@ -33,8 +33,11 @@ go run github.com/gke-labs/gke-labs-infra/ap@latest init --copyright-holder "<Or
 When making changes to an AP-managed project, coding agents should follow this verification sequence:
 
 0.  **Initialize (if onboarding)**: If the repository or component is not yet configured for `ap`, run `ap init`.
-1.  **Generate Code**: Run `ap generate` to update any generated files, CI scripts, or manifests (note: `ap generate` also runs `ap fmt` to format code, tidy Go modules, and stamp license headers).
-    -   Run `ap generate --verify` (or `ap verify-generate`) to verify that generated files are up to date: in-process generators are verified by proving perturbed outputs are restored, and container plugin generate tasks are verified by comparing staged outputs against the checkout without modifying the working tree.
+1.  **Generate Code**: Run `ap generate` to update generated files, CI scripts, and manifests. Execution order: `dev/tasks/generate-*` scripts (excluding `generate-github-actions*`), `go generate ./...` in modules with `//go:generate` directives, container plugin generate tasks, built-in presubmit/workflow generators, and `ap format` (file headers, `gofmt`, `go mod tidy`, and `dev/tasks/format-*`).
+    -   Run `ap generate --verify` (or its alias `ap verify-generate`; the generated `dev/ci/presubmits/ap-verify-generate` presubmit runs `ap generate --verify //...`) to verify generated files: `ap` appends a nonce marker (`ap-verify <nonce>`, or flips the trailing byte for binary/uncommentable files) to each generated file, reruns generation, requires byte-identical restoration and an unchanged `git status`, and verifies container plugin generate outputs in staging without modifying the working tree.
+        -   `was not regenerated (still carries perturbation marker)` (or `mutation` for binary files): the file carries a generated header, but no generator owns it (orphan). Wire up a generator, delete the file, or list legacy files under `generate.ignoreOrphans` in `.ap/ap.yaml`.
+        -   `was modified by generation but differs from pre-run content`: the committed file is stale. Run `ap generate //...` and commit the result.
+    -   **Regenerating after an `ap` release**: Repositories configured with `version: latest` run `ap@latest` in CI. When a new `ap` release changes generated output (such as generated headers or workflow templates), `ap-verify-generate` fails as expected until `ap generate //...` is rerun and committed.
     -   Action versions emitted into `.github/workflows/ci-presubmits.yaml` live in `ap/pkg/generate/action.yml` (pinned to commit SHAs with `# ratchet:` comments) and are updated by Dependabot across `/` and `/ap/pkg/generate` in a single group with no manual step expected; if a Dependabot pull request ever updates only one of the two files, the fix is `ap generate`.
 2.  **Lint**: Run `ap lint` to ensure code follows project style and quality guidelines. Analyzer settings are configured under `lint.analyzers.<name>` (e.g. `lint.analyzers.droppedErrors.mode: error`).
     -   Runs go vet, govulncheck, tidy checks (`go mod tidy -diff`, configurable via `tidy.enabled` in `.ap/go.yaml`, failing with the diff if untidy), and custom analyzers (`unused`, `testcontext`, `replaceEmptyInterfaceWithAny`, `testonlyimports`, `droppederrors`, `closewriter`, `deferinloop`, `protoclone`). Go analyzers can default to `warn` and switch to `error` automatically once a module's `go` directive in `go.mod` reaches a target version (an explicit `mode` in `.ap/go.yaml` takes precedence). `protoClone` flags `google.golang.org/protobuf/proto.Clone` in favor of `proto.CloneOf` whenever the imported `proto` package exports `CloneOf`; it defaults to `warn` below `go 1.27.5` and `error` from `go 1.27.5` onward (skipping generated files by default).
@@ -65,14 +68,48 @@ When making changes to an AP-managed project, coding agents should follow this v
 -   **ConfigMap/Secret Hash Suffixing**: Annotate a `ConfigMap` or `Secret` in plain manifests with `infra.labs.gke.io/hash-suffix: "true"` (any other value is an error) to append a deterministic 10-character SHA-256 content-hash suffix to its name and rewrite pod-spec references (`envFrom`, `env[].valueFrom`, `volumes[]` including `projected.sources[]` and volume `secretRef`, `imagePullSecrets`) in `Deployment`, `DaemonSet`, `StatefulSet`, `Job`, `CronJob`, and `Pod` manifests in the same namespace so config changes trigger a rollout. References from other kinds are not rewritten, so only annotate objects consumed by pods; unannotated objects and kustomization targets are left untouched. Each suffixed object is labeled `infra.labs.gke.io/hash-suffix-of: <original name>`, and after a successful apply and `--wait`, `ap deploy` removes superseded objects carrying that label in the namespace (skipped on wait failure, `--wait=false`, or `--dry-run`). Because superseded objects are removed after a successful deploy, `kubectl rollout undo` to a previous revision references a deleted object; roll back by deploying the previous content again.
 -   **Manifest Scope**: Manifests are applied as written apart from image references, namespace retargeting, and opt-in content-hash suffixes; `ap deploy` does not install missing CRDs or create Secrets.
 
+## Task Scripts
+
+`ap` discovers executable scripts under `dev/tasks/` by filename prefix:
+- `generate-*` (excluding `generate-github-actions*`): runs in `ap generate` before `go generate ./...`, plugin generators, built-in generators, and `ap format`.
+- `format-*`: runs in `ap format` (and at the end of `ap generate`) after built-in codestyle (headers, `gofmt`, `go mod tidy`).
+- `test-*` (excluding `test-e2e*`), `test-e2e*`, and `lint-*`: run before built-in and plugin tasks in `ap test`, `ap e2e`, and `ap lint`.
+- `build-*`: runs after `images/*/Dockerfile` builds in `ap build`.
+
+Before executing any discovered task script, `ap` copies `ap` and creates busybox symlinks for all managed tools in `${REPO_ROOT}/.build/bin`, prepends that directory to `PATH`, and exports `REPO_ROOT`. This works both when `ap` is an installed binary and when invoked via `go run github.com/gke-labs/gke-labs-infra/ap@latest`. Scripts should invoke managed tools directly by name (e.g. `protoc ...`) or via `ap tool <name> ...` — never call `go run github.com/gke-labs/gke-labs-infra/ap@latest ...` and never download tools.
+
+Running a task script directly by hand without `ap` on `PATH` fails (`ap: command not found`, or `env: 'ap': No such file or directory` for `#!/usr/bin/env -S ap bash`). Run tasks through `ap` (for example `go run github.com/gke-labs/gke-labs-infra/ap@latest generate <subtree>` or `go run github.com/gke-labs/gke-labs-infra/ap@latest bash dev/tasks/<script>`), or install `ap` onto `PATH`.
+
 ## Tool Management
 
-- `ap tool install [dir]` creates symlinks for managed tools (`buildctl`, `govulncheck`, `helm`, `kind`, `kubectl`, `kustomize`, `docker`, `docker-buildx`, `protoc`, `go`) pointing to `ap` for busybox-style dispatch to pinned tool binaries. In a repository, it defaults to `${REPO_ROOT}/.build/bin`. Discovered task scripts have `${REPO_ROOT}/.build/bin` prepended to `PATH` automatically. Scripts should call tools by name and never download them; `ap` provides them on `PATH`.
-- `ap tool protoc` (and busybox `protoc`) auto-installs required plugins inferred from `--<name>_out` flags, except plugins given an explicit binary path via `--plugin=protoc-gen-<name>=<path>`, `--plugin=<path>`, or space-separated `--plugin <value>`, which pass straight through to `protoc`.
+- `ap tool <name> [--] [args...]` runs a managed tool (`buildctl`, `docker`, `docker-buildx`, `go`, `govulncheck`, `helm`, `kind`, `kubectl`, `kustomize`, `protoc`) pinned per repository in root `.ap/<tool>.yaml` (`.ap/proto.yaml` for `protoc`, `.ap/docker.yaml` for `docker`/`docker-buildx`, `go.mod` / `.ap/go.yaml` for `go`). `ap` caches downloaded binaries under `${AP_CACHE_DIR}/tools/` (default `~/.cache/ap/tools/`).
+- `ap tool install [dir]` installs `ap` and busybox symlinks for managed tools into `${REPO_ROOT}/.build/bin` (default inside a repo, or `${AP_CACHE_DIR}/bin` outside). Invoking a symlink (e.g. bare `protoc`) dispatches directly to the pinned binary via `syscall.Exec` on Unix.
+- `ap bash <script> [args...]` runs a bash script from the repository root with `${REPO_ROOT}/.build/bin` on `PATH` and `REPO_ROOT` exported (`#!/usr/bin/env -S ap bash`, requires coreutils 8.30+; scripts should assume bash 4+, and `ap bash` warns on older local bash). Use `#!/usr/bin/env -S ap bash` + bare tool names (`protoc`) for standalone scripts so `./dev/tasks/<script>` also works directly when `ap` is on `PATH`; use `ap tool <name>` in plain `#!/bin/bash` scripts or ad-hoc commands when not relying on `ap bash` or busybox symlinks.
 - `.ap/govulncheck.yaml` optionally pins `govulncheck` (e.g. `govulncheck: "v1.11.0"`); binaries are built with the module's resolved Go toolchain and cached under `AP_CACHE_DIR/tools/govulncheck/<version>/<go-version>/bin/`. `ap lint` runs this managed binary instead of `go run ...@latest`.
 - Release entries in a tool's `versions.yaml` and plugin entries under `plugins:` in `ap/pkg/tool/protoc/versions.yaml` can optionally set `minGoVersion` (for example `minGoVersion: "go1.27.5"`). Default version resolution for tools and `protoc` plugins (omitted or `"latest"` in `.ap/<tool>.yaml` or `.ap/proto.yaml`) reads the `go` directive of the nearest `go.mod` (ignoring any `toolchain` directive) and picks the newest entry whose gate is satisfied or unset; outside a Go module (no `go.mod` or no `go` directive), gated entries are skipped and the newest ungated entry is selected (falling back to the oldest entry if every entry is gated). Explicit version pins take precedence regardless of Go version, and `ap tool update-versions` merges newly discovered versions without dropping older entries or existing `minGoVersion` gates.
-- `ap bash <script> [args...]` runs a bash script from the repository root with `${REPO_ROOT}/.build/bin` on `PATH` and `REPO_ROOT` exported (`#!/usr/bin/env -S ap bash`, requires coreutils 8.30+).
-    -   Scripts should assume bash 4+, and `ap bash` warns when the local bash is older.
+- `.ap/proto.yaml` pins `protoc` (version string, e.g. `"36.2"` or `"latest"`) and `plugins` (map of plugin name to version tag, or `<go-module>@<version>` for custom Go plugins). When `.ap/proto.yaml` is absent, `protoc` and known plugins (`protoc-gen-go`, `protoc-gen-go-grpc`) default to the newest entries in `ap/pkg/tool/protoc/versions.yaml` allowed by `go.mod`.
+- `ap tool protoc` (and the `protoc` symlink) auto-installs Go plugins inferred from `--<name>_out` (excluding protoc built-ins like `cpp`, `java`, `python`) and bare `--plugin=protoc-gen-<name>` flags into `${AP_CACHE_DIR}/tools/plugins/protoc-gen-<name>/<version>/bin`, prepends them to `PATH` for the invocation, and adds `-I.` (when no `-I`/`--proto_path` is passed) plus `-I<protoc-include>` for well-known types. Plugins given an explicit binary path via `--plugin=protoc-gen-<name>=<path>`, `--plugin=<path>`, or space-separated `--plugin <value>` are not auto-installed and pass straight through to `protoc`, even when a matching `--<name>_out` flag is present. Declare custom Go plugins in `.ap/proto.yaml` as `protoc-gen-<name>: <module>@<version>`.
+- Worked protobuf layout:
+  `.ap/proto.yaml`:
+  ```yaml
+  protoc: "36.2"
+  plugins:
+    protoc-gen-go: "v1.36.12"
+    protoc-gen-go-grpc: "v1.6.2"
+  ```
+  `dev/tasks/generate-proto` (executable):
+  ```bash
+  #!/bin/bash
+  set -o errexit
+  set -o nounset
+  set -o pipefail
+
+  ap tool protoc \
+    --go_out=. --go_opt=module=github.com/example/myrepo \
+    --go-grpc_out=. --go-grpc_opt=module=github.com/example/myrepo \
+    api/v1/service.proto
+  ```
+  Running `ap generate` executes `dev/tasks/generate-proto`, formats outputs, and generates `dev/ci/presubmits/ap-verify-generate` (wired into `.github/workflows/ci-presubmits.yaml`), which runs `ap generate --verify //...` to verify every generated `.pb.go` file is up to date.
 - The composite GitHub Action at `actions/setup-ap` (`uses: gke-labs/gke-labs-infra/actions/setup-ap@<ref>`) installs `ap`, adds its bin directory to `GITHUB_PATH`, and prints `ap version`, allowing workflows and `#!/usr/bin/env -S ap bash` scripts to invoke `ap` directly. It requires `actions/setup-go` earlier in the job, retries `go install` with bounded exponential backoff, and accepts a `version` input defaulting to `latest` (also supporting pinned Go module versions, commits, or a local package path such as `./ap`).
 
 ## Kubernetes Manifests
