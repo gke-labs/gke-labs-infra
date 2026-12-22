@@ -356,6 +356,93 @@ func TestPrepareProtoc_PluginGoVersionGating(t *testing.T) {
 	}
 }
 
+func TestCustomPluginResolution(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fake go script requires Unix")
+	}
+
+	fakeGoDirectory, cacheDirectory := t.TempDir(), t.TempDir()
+	logFile := filepath.Join(fakeGoDirectory, "go.log")
+	const fakeGoScript = "#!/bin/sh\n" +
+		"if [ \"$1\" = \"install\" ]; then printf '%s\\n' \"$2\" > \"$FAKE_GO_LOG\"; bin=\"$GOBIN/$(basename \"${2%@*}\")\"; printf '#!/bin/sh\\n' > \"$bin\"; chmod +x \"$bin\"; exit 0; fi\n" +
+		"if [ \"$1\" = \"version\" ] && [ \"$2\" = \"-m\" ]; then printf '\\tmod\\texample.com/plugin\\tv1.2.3\\n'; exit 0; fi\nexit 1\n"
+	for _, file := range []struct{ path, body string }{
+		{filepath.Join(fakeGoDirectory, "go"), fakeGoScript},
+		{filepath.Join(cacheDirectory, "tools", "protoc", "36.2", "bin", "protoc"), "#!/bin/sh\n"},
+	} {
+		if err := os.MkdirAll(filepath.Dir(file.path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file.path, []byte(file.body), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", fakeGoDirectory+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("AP_CACHE_DIR", cacheDirectory)
+	t.Setenv("FAKE_GO_LOG", logFile)
+
+	for _, tc := range []struct {
+		name, plugin, key, spec, directRequested, wantInstallTarget, wantVersion string
+		wantWarning                                                              bool
+	}{
+		{"full key module@version", "protoc-gen-foo", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo@v1.0.0", "", "example.com/cmd/protoc-gen-foo@v1.0.0", "v1.0.0", false},
+		{"short key module@version", "protoc-gen-foo", "foo", "example.com/cmd/protoc-gen-foo@v1.0.0", "", "example.com/cmd/protoc-gen-foo@v1.0.0", "v1.0.0", false},
+		{"full key bare module", "protoc-gen-foo", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo", "", "example.com/cmd/protoc-gen-foo@latest", "v1.2.3", true},
+		{"short key bare module", "protoc-gen-foo", "foo", "example.com/cmd/protoc-gen-foo", "", "example.com/cmd/protoc-gen-foo@latest", "v1.2.3", true},
+		{"builtin module@version", "protoc-gen-go", "protoc-gen-go", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12", "", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12", "v1.36.12", false},
+		{"builtin fork bare module", "protoc-gen-go", "protoc-gen-go", "example.com/fork/protoc-gen-go", "", "example.com/fork/protoc-gen-go@latest", "v1.2.3", true},
+		{"EnsurePlugin raw module@version", "protoc-gen-foo", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo@v1.0.0", "example.com/cmd/protoc-gen-foo@v1.0.0", "example.com/cmd/protoc-gen-foo@v1.0.0", "v1.0.0", false},
+		{"EnsurePlugin raw bare module", "protoc-gen-foo", "protoc-gen-foo", "example.com/cmd/protoc-gen-foo", "example.com/cmd/protoc-gen-foo", "example.com/cmd/protoc-gen-foo@latest", "v1.2.3", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.RemoveAll(filepath.Join(cacheDirectory, "tools", "plugins")); err != nil {
+				t.Fatal(err)
+			}
+			var logBuffer bytes.Buffer
+			ctx := scoped.WithLog(t.Context(), scoped.NewLogger(slog.NewTextHandler(&logBuffer, nil)))
+			plugins := map[string]string{tc.key: tc.spec}
+
+			var gotDirectory string
+			var err error
+			if tc.directRequested != "" {
+				gotDirectory, err = EnsurePlugin(ctx, tc.plugin, tc.directRequested, plugins)
+			} else if env, prepErr := PrepareProtoc(ctx, &Config{Protoc: "36.2", Plugins: plugins}, t.TempDir(), []string{"--" + strings.TrimPrefix(tc.plugin, "protoc-gen-") + "_out=."}); prepErr != nil {
+				err = prepErr
+			} else {
+				gotDirectory = env.PluginBinDirs[0]
+			}
+			if err != nil {
+				t.Fatalf("plugin resolution failed: %v", err)
+			}
+			if want := filepath.Join(cacheDirectory, "tools", "plugins", tc.plugin, tc.wantVersion, "bin"); gotDirectory != want {
+				t.Errorf("plugin bin dir = %q, want %q", gotDirectory, want)
+			}
+			if gotLog, err := os.ReadFile(logFile); err != nil || strings.TrimSpace(string(gotLog)) != tc.wantInstallTarget {
+				t.Errorf("go install target = %q (err=%v), want %q", strings.TrimSpace(string(gotLog)), err, tc.wantInstallTarget)
+			}
+			if hasWarning := strings.Contains(logBuffer.String(), "resolving @latest via go install"); hasWarning != tc.wantWarning {
+				t.Errorf("warning logged = %v, want %v (logs: %s)", hasWarning, tc.wantWarning, logBuffer.String())
+			}
+		})
+	}
+}
+
+func TestEnsurePlugin_Invalid(t *testing.T) {
+	for _, tc := range []struct {
+		name, plugin, requested string
+		plugins                 map[string]string
+	}{
+		{"traversal version", "protoc-gen-go", "../../evil", nil},
+		{"leading dot version", "protoc-gen-go", ".staging", nil},
+		{"custom bare version", "protoc-gen-foo", "", map[string]string{"protoc-gen-foo": "v1.0.0"}},
+		{"mismatched module@version", "protoc-gen-foo", "other.com/evil@v1.0.0", map[string]string{"protoc-gen-foo": "example.com/cmd/protoc-gen-foo@v1.0.0"}},
+	} {
+		if _, err := EnsurePlugin(t.Context(), tc.plugin, tc.requested, tc.plugins); err == nil {
+			t.Errorf("%s: expected error, got nil", tc.name)
+		}
+	}
+}
+
 func TestEnsureProtoc_RealDownloadAndExecute(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping real download and execution in short mode")
