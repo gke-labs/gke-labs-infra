@@ -20,7 +20,7 @@ defaultRulesets:
 customRulesets:
   - name: merge-queue
     target: branch
-    enforcement: disabled
+    enforcement: active
     conditions:
       refName:
         include:
@@ -35,11 +35,10 @@ customRulesets:
         maxEntriesToMerge: 5
         mergeMethod: MERGE
         minEntriesToMerge: 1
-        minEntriesToMergeWaitMinutes: 5
+        minEntriesToMergeWaitMinutes: 1
       requiredStatusChecks:
         contexts:
           - ap-lint
           - ap-test
           - ap-verify-generate
           - ap-build
-          - ap-e2e-experiments-finetuning

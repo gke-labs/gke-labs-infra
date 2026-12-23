@@ -1,0 +1,4 @@
+owner: gke-labs
+name: eval-runner
+defaultRulesets:
+  - require-pr-reviews
