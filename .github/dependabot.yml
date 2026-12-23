@@ -46,6 +46,7 @@ updates:
   - package-ecosystem: "github-actions"
     directories:
       - "/"
+      - "/actions/setup-ap"
       - "/ap/pkg/generate"
     schedule:
       interval: "daily"

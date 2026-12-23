@@ -85,5 +85,9 @@ jobs:
           expect="${EXPECT}"
           if [[ "${CASE_NAME}" == "local" ]]; then
             expect="Git SHA: $(git rev-parse HEAD)"
+            cache_output="$(ap tool cache-key --job test-setup-ap)"
+            grep -q '^path=.*/tools$' <<< "${cache_output}"
+            grep -q '^key=ap-tools-test-setup-ap-' <<< "${cache_output}"
+            grep -q '^restore-key=ap-tools-test-setup-ap-' <<< "${cache_output}"
           fi
           grep -F -- "${expect}" <<< "${output}"
