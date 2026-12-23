@@ -66,6 +66,10 @@ type Tool struct {
 	UpdateFlag string
 	UpdateDesc string
 
+	// ResolveVersion returns a deterministic version descriptor for the tool
+	// in repoRoot without downloading or installing binaries.
+	ResolveVersion func(repoRoot string) (string, error)
+
 	// Ensure downloads/caches the tool binary if needed and returns the binary path.
 	Ensure func(ctx context.Context, repoRoot string) (string, error)
 
@@ -160,12 +164,31 @@ func loadProtocConfig(repoRoot string) (*protoc.Config, error) {
 	return cfg, nil
 }
 
+func resolveProtocVersion(repoRoot string) (string, error) {
+	cfg, err := loadProtocConfig(repoRoot)
+	if err != nil {
+		return "", err
+	}
+	goVersion, err := gotool.NearestGoVersion(repoRoot)
+	if err != nil {
+		return "", err
+	}
+	return protoc.ResolveVersions(cfg, goVersion), nil
+}
+
 var registry = []*Tool{
 	{
 		Name:       "docker",
 		Short:      "Run docker with pinned binary and buildx plugin",
 		UpdateFlag: "docker",
 		UpdateDesc: "Update Docker versions in ap/pkg/tool/docker/versions.yaml",
+		ResolveVersion: func(repoRoot string) (string, error) {
+			cfg, err := loadDockerConfig(repoRoot)
+			if err != nil {
+				return "", err
+			}
+			return cfg.Docker, nil
+		},
 		Ensure: func(ctx context.Context, repoRoot string) (string, error) {
 			cfg, err := loadDockerConfig(repoRoot)
 			if err != nil {
@@ -208,6 +231,13 @@ var registry = []*Tool{
 		Short:      "Run docker-buildx with pinned binary",
 		UpdateFlag: "buildx",
 		UpdateDesc: "Update Docker Buildx versions in ap/pkg/tool/docker/versions.yaml",
+		ResolveVersion: func(repoRoot string) (string, error) {
+			cfg, err := loadDockerConfig(repoRoot)
+			if err != nil {
+				return "", err
+			}
+			return cfg.Buildx, nil
+		},
 		Ensure: func(ctx context.Context, repoRoot string) (string, error) {
 			cfg, err := loadDockerConfig(repoRoot)
 			if err != nil {
@@ -240,10 +270,11 @@ var registry = []*Tool{
 	NewTool(kubectl.Spec),
 	NewTool(kustomize.Spec),
 	{
-		Name:       "protoc",
-		Short:      "Run protoc with pinned binary and language plugins",
-		UpdateFlag: "protoc",
-		UpdateDesc: "Update protoc and plugin versions in ap/pkg/tool/protoc/versions.yaml",
+		Name:           "protoc",
+		Short:          "Run protoc with pinned binary and language plugins",
+		UpdateFlag:     "protoc",
+		UpdateDesc:     "Update protoc and plugin versions in ap/pkg/tool/protoc/versions.yaml",
+		ResolveVersion: resolveProtocVersion,
 		Ensure: func(ctx context.Context, repoRoot string) (string, error) {
 			cfg, err := loadProtocConfig(repoRoot)
 			if err != nil {
@@ -295,6 +326,9 @@ var registry = []*Tool{
 		Short:      "Run go with pinned toolchain",
 		UpdateFlag: "go",
 		UpdateDesc: "Update Go versions in ap/pkg/tool/go/versions.yaml",
+		ResolveVersion: func(repoRoot string) (string, error) {
+			return gotool.ResolveVersion(repoRoot, repoRoot)
+		},
 		Ensure: func(ctx context.Context, repoRoot string) (string, error) {
 			return gotool.EnsureGoForRepo(ctx, repoRoot)
 		},
@@ -322,6 +356,9 @@ var registry = []*Tool{
 		Short:      "Run govulncheck with pinned binary",
 		UpdateFlag: "govulncheck",
 		UpdateDesc: "Update govulncheck versions in ap/pkg/tool/govulncheck/versions.yaml",
+		ResolveVersion: func(repoRoot string) (string, error) {
+			return govulncheck.ResolveVersion(repoRoot, repoRoot)
+		},
 		Ensure: func(ctx context.Context, repoRoot string) (string, error) {
 			installed, err := govulncheck.EnsureForDir(ctx, repoRoot, gotool.TargetDir(repoRoot))
 			if err != nil {

@@ -17,6 +17,7 @@ package protoc
 import (
 	_ "embed"
 	"fmt"
+	"sort"
 	"strings"
 
 	toolversions "github.com/gke-labs/gke-labs-infra/ap/pkg/tool/versions"
@@ -117,4 +118,35 @@ func (v *versionsData) pluginVersion(name, goVersion string) (string, bool) {
 // is satisfied by goVersion (or that is ungated).
 func PluginVersion(name, goVersion string) (string, bool) {
 	return parsedVersions.pluginVersion(name, goVersion)
+}
+
+// ResolveVersions returns a deterministic descriptor of the resolved protoc
+// and plugin versions for cfg and goVersion.
+func ResolveVersions(cfg *Config, goVersion string) string {
+	plugins := make(map[string]string, len(parsedVersions.Plugins)+len(cfg.Plugins))
+	for name := range parsedVersions.Plugins {
+		if version, ok := parsedVersions.pluginVersion(name, goVersion); ok {
+			plugins[name] = version
+		}
+	}
+	for name, version := range cfg.Plugins {
+		normalized := normalizePluginName(name)
+		if version == "latest" {
+			if embedded, ok := parsedVersions.pluginVersion(normalized, goVersion); ok {
+				version = embedded
+			}
+		}
+		plugins[normalized] = version
+	}
+	names := make([]string, 0, len(plugins))
+	for name := range plugins {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var builder strings.Builder
+	builder.WriteString(cfg.Protoc)
+	for _, name := range names {
+		builder.WriteString("," + name + "=" + plugins[name])
+	}
+	return builder.String()
 }

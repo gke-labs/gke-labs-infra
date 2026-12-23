@@ -592,16 +592,24 @@ func (s *Spec) Ensure(ctx context.Context, version string) (string, error) {
 	return Ensure(ctx, s, version)
 }
 
-// EnsureForRepo loads .ap/<Name>.yaml in repoRoot (if present) and ensures the pinned or default binary.
-func EnsureForRepo(ctx context.Context, spec *Spec, repoRoot string) (string, error) {
+// ResolveVersion loads .ap/<Name>.yaml in repoRoot (if present) and returns the
+// resolved tool version, falling back to the newest release in versions.yaml.
+func ResolveVersion(spec *Spec, repoRoot string) (string, error) {
 	version, err := LoadConfig(spec, repoRoot)
 	if err != nil {
 		return "", err
 	}
 	if version == "" || version == "latest" {
-		if version, err = defaultVersion(spec, repoRoot); err != nil {
-			return "", err
-		}
+		return defaultVersion(spec, repoRoot)
+	}
+	return version, nil
+}
+
+// EnsureForRepo loads .ap/<Name>.yaml in repoRoot (if present) and ensures the pinned or default binary.
+func EnsureForRepo(ctx context.Context, spec *Spec, repoRoot string) (string, error) {
+	version, err := ResolveVersion(spec, repoRoot)
+	if err != nil {
+		return "", err
 	}
 	return Ensure(ctx, spec, version)
 }

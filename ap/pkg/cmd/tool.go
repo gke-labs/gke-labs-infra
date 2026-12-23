@@ -31,9 +31,37 @@ func BuildToolCommand(rootOpt *RootOptions) *cobra.Command {
 	for _, t := range tool.All() {
 		cmd.AddCommand(buildToolSubcommand(rootOpt, t))
 	}
+	cmd.AddCommand(BuildToolCacheKeyCommand(rootOpt))
 	cmd.AddCommand(BuildToolInstallCommand(rootOpt))
 	cmd.AddCommand(BuildToolUpdateVersionsCommand(rootOpt))
 
+	return cmd
+}
+
+// BuildToolCacheKeyCommand constructs the cobra command for "tool cache-key".
+func BuildToolCacheKeyCommand(rootOpt *RootOptions) *cobra.Command {
+	var job string
+	cmd := &cobra.Command{
+		Use:   "cache-key",
+		Short: "Print managed tools cache path and key for CI caching",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			repoRoot := rootOpt.RepoRoot
+			if repoRoot == "" {
+				repoRoot = tool.FindRepoRoot()
+			}
+			result, err := tool.ComputeCacheKey(tool.CacheKeyOptions{
+				RepoRoot: repoRoot,
+				Job:      job,
+			})
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "path=%s\nkey=%s\nrestore-key=%s\n", result.Path, result.Key, result.RestoreKey)
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&job, "job", "", "CI job or scope name included in the cache key prefix")
 	return cmd
 }
 
