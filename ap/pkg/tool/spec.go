@@ -31,6 +31,9 @@ func NewTool(s *spec.Spec) *Tool {
 		Short:      fmt.Sprintf("Run %s with pinned binary", s.Name),
 		UpdateFlag: s.Name,
 		UpdateDesc: fmt.Sprintf("Update %s versions in ap/pkg/tool/%s/versions.yaml", s.Name, s.Name),
+		ResolveVersion: func(repoRoot string) (string, error) {
+			return spec.ResolveVersion(s, repoRoot)
+		},
 		Ensure: func(ctx context.Context, repoRoot string) (string, error) {
 			return spec.EnsureForRepo(ctx, s, repoRoot)
 		},

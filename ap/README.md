@@ -64,6 +64,9 @@ Presubmit scripts may write anything to `$ARTIFACTS` (set to `/tmp/artifacts` in
 
 When building container images inside GitHub Actions (`GITHUB_ACTIONS=true`), `ap` caches image layers in GitHub's Actions cache using a local BuildKit cache directory under the runner's temporary directory (`${{ runner.temp }}/ap-layer-cache`). Layer caches are restored before `ap-build` and saved only on pushes to the default branch after builds complete. Pull requests strictly restore layer caches and cannot write or overwrite cache entries. At export `ap` records per-step durations next to the image cache; on subsequent builds importing that cache, `ap` compares the time saved by cached steps against the cache cost (export time plus restore share), dropping and bypassing unprofitable image caches until their Dockerfile changes. Each image logs an `evaluated layer cache` line with the measured duration saved, duration cost, and whether the cache was kept or dropped. Outside GitHub Actions, layer caching is inactive and behavior is unchanged.
 
+### Tool Caching in CI
+
+The `actions/setup-ap` composite action caches `ap`'s managed tools subtree (`${AP_CACHE_DIR}/tools`, defaulting to `~/.cache/ap/tools`) across GitHub Actions runs using `ap tool cache-key --job "${GITHUB_JOB}"`. The key includes the job name, `GOOS`, and `GOARCH` in its prefix (`ap-tools-<job>-<os>-<arch>-<hash>`) and hashes `GOOS`, `GOARCH`, all resolved tool versions (from `.ap/*.yaml`, embedded `versions.yaml`, and per-module `govulncheck`), `go.mod`'s `go`/`toolchain` directives (ignoring unrelated `require` edits), and `.ap/go.yaml` `toolchain` settings. On default-branch pushes, `setup-ap` runs `actions/cache` with only the exact key (no fallback `restore-keys`, so invalidated keys start clean without accumulating superseded tool binaries, and `actions/cache`'s `post:` hook saves automatically on success). On pull requests and `merge_group` runs, `setup-ap` runs read-only `actions/cache/restore` with prefix fallback (`restore-keys`) and cannot write or overwrite cache entries. If an older pinned `ap` binary does not support `ap tool cache-key`, `setup-ap` logs a notice and skips caching. Local caching behavior outside GitHub Actions is unchanged.
 
 ### Output Atomicity and Verification
 
@@ -487,7 +490,7 @@ The composite action at `actions/setup-ap` installs `ap` and adds it to `PATH` s
     version: latest # default; accepts a module version, commit, or local path such as ./ap
 ```
 
-Run `actions/setup-go` earlier in the job because `setup-ap` currently installs from source via `go install`. It retries `go install` with bounded exponential backoff (up to 4 attempts) to handle transient module proxy or sumdb timeouts, adds `GOBIN` (or `$(go env GOPATH)/bin`) to `GITHUB_PATH`, and prints `ap version`.
+Run `actions/setup-go` earlier in the job because `setup-ap` currently installs from source via `go install`. It retries `go install` with bounded exponential backoff (up to 4 attempts) to handle transient module proxy or sumdb timeouts, adds `GOBIN` (or `$(go env GOPATH)/bin`) to `GITHUB_PATH`, prints `ap version`, and caches `${AP_CACHE_DIR}/tools` using `ap tool cache-key` (`actions/cache` on default-branch pushes; read-only `actions/cache/restore` with prefix fallback on pull requests and `merge_group`).
 
 ### Task Output
 
@@ -528,5 +531,6 @@ Commands:
 - `tool protoc`: Run protoc with pinned binary and language plugins
 - `tool go`: Run go with pinned toolchain (GOROOT set to install directory, GOTOOLCHAIN=local)
 - `tool govulncheck`: Run govulncheck with pinned binary
+- `tool cache-key`: Print managed tools cache path, exact key, and prefix restore-key for CI caching (`--job`)
 - `tool install`: Install symlinks for managed tools pointing to `ap` (default: `${REPO_ROOT}/.build/bin` in a repository, or `AP_CACHE_DIR/bin`)
 - `tool update-versions`: Update baked-in tool release versions and checksums in versions.yaml (supports `--protoc`, `--docker`, `--buildx`, `--buildctl`, `--govulncheck`, `--helm`, `--kind`, `--kubectl`, `--kustomize`, `--go`)

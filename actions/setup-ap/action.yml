@@ -13,7 +13,7 @@
 # limitations under the License.
 
 name: Setup ap
-description: Install ap and add it to PATH
+description: Install ap onto PATH and cache ap managed tools
 
 inputs:
   version:
@@ -77,3 +77,32 @@ runs:
         echo "${install_dir}" >> "${GITHUB_PATH}"
         export PATH="${install_dir}:${PATH}"
         ap version
+
+    - name: Compute ap tool cache key
+      id: tool-cache-key
+      shell: bash
+      env:
+        AP_JOB: ${{ github.job }}
+      run: |
+        set -euo pipefail
+
+        if ! cache_info="$(ap tool cache-key --job "${AP_JOB}")"; then
+          echo "::notice::skipping ap tool cache (ap tool cache-key unavailable)"
+          exit 0
+        fi
+        printf '%s\n' "${cache_info}" >> "${GITHUB_OUTPUT}"
+
+    - name: Cache ap tools
+      if: steps.tool-cache-key.outputs.key != '' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache@v6.1.0
+      with:
+        path: ${{ steps.tool-cache-key.outputs.path }}
+        key: ${{ steps.tool-cache-key.outputs.key }}
+
+    - name: Restore ap tools
+      if: steps.tool-cache-key.outputs.key != '' && !(github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache/restore@v6.1.0
+      with:
+        path: ${{ steps.tool-cache-key.outputs.path }}
+        key: ${{ steps.tool-cache-key.outputs.key }}
+        restore-keys: ${{ steps.tool-cache-key.outputs.restore-key }}
