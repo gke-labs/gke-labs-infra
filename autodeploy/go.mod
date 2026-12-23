@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/gke-labs/gke-labs-infra v0.0.0-00010101000000-000000000000
-	github.com/go-git/go-git/v5 v5.19.4
+	github.com/go-git/go-git/v5 v5.19.5
 	k8s.io/api v0.37.4
 	k8s.io/apimachinery v0.37.4
 	k8s.io/client-go v0.37.4
